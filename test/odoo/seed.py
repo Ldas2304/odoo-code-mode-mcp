@@ -36,10 +36,11 @@ users = {
     'two_companies': user('two_companies', 'Phạm Hai Nơi', ['sales_team.group_sale_salesman_all_leads'], company_a | company_b),
 }
 
-# Sales orders owned by sales_own (AC-03): two confirmed this month.
+# Sales orders owned by sales_own (AC-03): two confirmed this month (only on the first run).
+first_run = not env['sale.order'].search_count([('user_id', '=', users['sales_own'].id)])
 partner = ref('base.res_partner_2')
 product = ref('product.product_product_6')
-for i in range(2):
+for i in range(2 if first_run else 0):
     so = env['sale.order'].create({
         'partner_id': partner.id, 'user_id': users['sales_own'].id,
         'order_line': [(0, 0, {'product_id': product.id, 'product_uom_qty': 2 + i, 'price_unit': 1000})],
@@ -47,17 +48,18 @@ for i in range(2):
     so.action_confirm()
 
 # One order in company B (AC-09).
-env['sale.order'].with_company(company_b).create({
+first_run and env['sale.order'].with_company(company_b).create({
     'partner_id': partner.id, 'company_id': company_b.id, 'user_id': users['two_companies'].id,
     'order_line': [(0, 0, {'product_id': product.id, 'product_uom_qty': 1, 'price_unit': 5000})],
 })
 
 keys = {'url': 'http://127.0.0.1:8169', 'db': env.cr.dbname, 'users': {}}
-expiration = fields.Datetime.now() + timedelta(hours=20)  # under the non-admin maximum duration
+# sudo() skips the per-group maximum duration (res_users.py _check_expiration_date): 30-day test keys
+expiration = fields.Datetime.now() + timedelta(days=30)
 for login, u in users.items():
-    keys['users'][login] = {'login': login, 'uid': u.id, 'key': env['res.users.apikeys'].with_user(u)._generate(None, 'integration tests', expiration)}
+    keys['users'][login] = {'login': login, 'uid': u.id, 'key': env['res.users.apikeys'].with_user(u).sudo()._generate(None, 'integration tests', expiration)}
 admin = ref('base.user_admin')
-keys['users']['admin'] = {'login': admin.login, 'uid': admin.id, 'key': env['res.users.apikeys'].with_user(admin)._generate(None, 'integration tests', expiration)}
+keys['users']['admin'] = {'login': admin.login, 'uid': admin.id, 'key': env['res.users.apikeys'].with_user(admin).sudo()._generate(None, 'integration tests', expiration)}
 env.cr.commit()
 with open('/tmp/keys.json', 'w') as f:
     json.dump(keys, f)

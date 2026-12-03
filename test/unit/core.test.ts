@@ -230,3 +230,19 @@ describe('startup (BR-03, BR-04)', () => {
     expect((err as Error).message).not.toContain('wrong-key');
   });
 });
+
+describe('start-up while Odoo is down', () => {
+  it('connects on the first tool call once Odoo is reachable', async () => {
+    const fake = new FakeOdoo();
+    let up = false;
+    const flaky: typeof fetch = (url, init) => (up ? fake.fetch(url, init) : Promise.reject(new Error('ECONNREFUSED')));
+    const config = testConfig();
+    const core = new CodeModeCore(config, new OdooClient(config.url, config.db, config.login, config.apiKey, flaky));
+    await expect(core.init()).rejects.toMatchObject({ name: 'ConnectionError' });
+    const down = await core.execute(`return 1`);
+    expect(down.error?.name).toBe('ConnectionError');
+    up = true;
+    const ok = await core.execute(`return await odoo.searchCount('sale.order', [])`);
+    expect(ok).toMatchObject({ ok: true, result: 2 });
+  });
+});

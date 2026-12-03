@@ -58,8 +58,12 @@ async function main(): Promise<void> {
   try {
     await core.init();
   } catch (err) {
-    process.stderr.write(`odoo-code-mode-mcp: ${(err as Error).message}\n`);
-    process.exit(1);
+    const e = err as Error;
+    process.stderr.write(`odoo-code-mode-mcp: ${e.message}\n`);
+    // Wrong version or credentials will not fix themselves: stop (BR-04). An unreachable
+    // Odoo may come up later: keep serving and connect on the first tool call.
+    if (e.name !== 'ConnectionError') process.exit(1);
+    process.stderr.write('odoo-code-mode-mcp: will retry when a tool is called\n');
   }
 
   const server = new McpServer(

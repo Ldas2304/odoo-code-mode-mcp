@@ -40,7 +40,23 @@ claude mcp add odoo \
   -- node /path/to/odoo-code-mode-mcp/dist/server.js
 ```
 
-Any MCP client that runs stdio servers works the same way (Claude Desktop, Cursor, VS Code).
+## Use it with Claude Desktop
+
+Quit Claude Desktop completely (tray icon → Quit), then:
+
+```bash
+npm install && npm run build
+npm run desktop -- --url https://odoo.example.com --db mydb --login me@example.com --key <api key>
+```
+
+Start Claude Desktop again: the server appears as **odoo** under the tools (🔨) menu. The script finds
+the config file (`%APPDATA%\Claude\` for the classic installer, `%LOCALAPPDATA%\Claude-Data\<package>\` for the
+Microsoft Store build, `~/Library/Application Support/Claude/` on macOS), keeps a timestamped backup,
+and only touches `mcpServers.odoo`. `npm run desktop -- --remove` takes the server out again. Claude
+Desktop stores the API key in plain text in that file, so use a key that only this server uses and
+revoke it in Odoo when you stop using it.
+
+Any other MCP client that runs stdio servers works the same way (Cursor, VS Code).
 
 | Variable | Default | Meaning |
 |---|---|---|

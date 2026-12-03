@@ -1,4 +1,5 @@
-# Throwaway Odoo 18 for integration tests and acceptance (fictional demo data only).
+# Test Odoo 18 for integration tests, acceptance and trying the server in an AI client
+# (fictional demo data only). The database survives restarts; `down -v` deletes it.
 #   docker compose -f test/odoo/docker-compose.yml up -d
 #   npm run seed        -> creates database ocm_demo, users and API keys (test/odoo/.keys.json)
 #   npm run test:it
@@ -6,12 +7,13 @@
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: odoo
       POSTGRES_PASSWORD: odoo
       POSTGRES_DB: postgres
-    tmpfs:
-      - /var/lib/postgresql/data
+    volumes:
+      - ocm-db:/var/lib/postgresql/data
   odoo:
     image: odoo:18.0
     depends_on: [db]
@@ -23,3 +25,7 @@ services:
       PASSWORD: odoo
     volumes:
       - ./:/mnt/seed:ro
+    restart: unless-stopped
+
+volumes:
+  ocm-db:

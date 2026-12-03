@@ -44,6 +44,7 @@ export class CodeModeCore {
   private version = '';
   private spec: Spec | null = null;
   private specLoading: Promise<Spec> | null = null;
+  private ready = false;
   readonly client: OdooClient;
 
   constructor(private readonly config: Config, client?: OdooClient) {
@@ -74,6 +75,21 @@ export class CodeModeCore {
       companies: companies.map((c) => ({ id: c.id, name: c.name })),
       currentCompanyId: user.company_id[0],
     };
+    this.ready = true;
+  }
+
+  /**
+   * Connects on first use when Odoo was not reachable at start-up (a desktop client starts
+   * MCP servers with the app, often before a local Odoo is up).
+   */
+  private async prepare(): Promise<Spec> {
+    if (!this.ready) await this.init();
+    return this.getSpec();
+  }
+
+  private failure(err: unknown): ToolOutput {
+    const e = err as Error;
+    return this.redact({ ok: false, error: { name: e.name || 'Error', message: e.message } });
   }
 
   get userInfo(): UserInfo {
@@ -92,7 +108,12 @@ export class CodeModeCore {
 
   /** Tool `search` (BR-01): run JS against the spec, no access to Odoo. */
   async search(code: string): Promise<ToolOutput> {
-    const spec = await this.getSpec();
+    let spec: Spec;
+    try {
+      spec = await this.prepare();
+    } catch (err) {
+      return this.failure(err);
+    }
     const run = await runInSandbox(code, {
       timeoutMs: this.config.limits.timeoutMs,
       memoryBytes: this.config.limits.searchMemoryBytes,
@@ -105,7 +126,12 @@ export class CodeModeCore {
 
   /** Tool `execute` (BR-02, 05-09): run JS that reads Odoo through the read-only policy. */
   async execute(code: string): Promise<ToolOutput> {
-    const spec = await this.getSpec();
+    let spec: Spec;
+    try {
+      spec = await this.prepare();
+    } catch (err) {
+      return this.failure(err);
+    }
     const policy = new ReadOnlyPolicy(this.client, this.user, spec.models, this.config.hidden, this.config.limits);
     const stats = newRunStats();
     const run = await runInSandbox(code, {
