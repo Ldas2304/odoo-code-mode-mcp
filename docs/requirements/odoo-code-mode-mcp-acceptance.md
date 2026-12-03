@@ -45,11 +45,21 @@ Hỏi: "Có bao nhiêu đề nghị phê duyệt, theo trạng thái và loại?
 
 Lần chạy đầu AI báo không đọc được model `mla.*`. Lỗi này do môi trường thử: web server Odoo không nạp code của module. Khi đó AI không bịa số. Sau khi sửa môi trường, lần chạy thứ hai cho kết quả đúng như trên.
 
+## Claude Desktop (03/12/2026, sau lần nghiệm thu đầu bị từ chối)
+
+Người dùng từ chối lần nghiệm thu đầu và yêu cầu chạy được trên Claude Desktop (bản Microsoft Store 18.19841, Windows 11).
+
+- Cài bằng `npm run desktop`. File cấu hình của bản Store nằm ở `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\`, không phải `%APPDATA%\Claude\`. Script tự tìm đúng chỗ và sao lưu file trước khi ghi.
+- Log Desktop ghi "Connected to odoo (2 tools)", giao thức 2025-11-25.
+- Desktop khởi động khi Odoo chưa bật: server báo "Cannot reach Odoo … will retry when a tool is called" và vẫn chạy. Odoo bật sau thì lần gọi tool đầu tiên vẫn thành công. Trước khi sửa, server thoát luôn.
+- Người dùng hỏi trong Desktop: nhật ký ghi 2 lần `execute` lúc 23:25 (7 và 2 lệnh gọi Odoo, đọc `account.move` và `sale.order`, không lỗi). Cả 2 tiến trình server đều do `Claude.exe` của bản Store khởi chạy.
+- Người dùng xác nhận câu trả lời trong Desktop là đúng ("oke rồi đấy"). Claude không xem được nội dung câu trả lời, chỉ thấy nhật ký các lệnh gọi.
+
 ## Khoảng trống đã biết
 
 - **G-01** Mốc ngày khi lọc theo thời điểm (ví dụ "quá 7 ngày") do AI tự quy đổi múi giờ. Ở câu D-2, AI dùng mốc UTC và có nói rõ điều đó. Kết quả không đổi vì mốc cách các đơn hơn 1 ngày. Server đã đưa múi giờ và ghi chú UTC vào spec. Server không tự đổi được, vì không biết ý định của câu hỏi.
 - **G-02** Mỗi lần `search` bơm toàn bộ spec (khoảng 650 KB, 140–170 model với dữ liệu demo) vào sandbox, mất khoảng 0,2 giây. Database thật có nhiều app hơn thì spec sẽ lớn hơn. Giới hạn bộ nhớ của `search` (256 MB) chỉnh được bằng `ODOO_MCP_SEARCH_MEMORY_MB`.
-- **G-03** Chưa kiểm trên Claude Desktop, Cursor và VS Code. Đã kiểm trên Claude Code và client MCP chính thức của SDK.
+- **G-03** Chưa kiểm trên Cursor và VS Code. Claude Desktop đã kiểm (xem mục dưới).
 
 ## Chữ ký
 
