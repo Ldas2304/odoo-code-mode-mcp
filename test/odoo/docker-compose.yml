@@ -1,0 +1,25 @@
+# Throwaway Odoo 18 for integration tests and acceptance (fictional demo data only).
+#   docker compose -f test/odoo/docker-compose.yml up -d
+#   npm run seed        -> creates database ocm_demo, users and API keys (test/odoo/.keys.json)
+#   npm run test:it
+#   docker compose -f test/odoo/docker-compose.yml down -v
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: odoo
+      POSTGRES_DB: postgres
+    tmpfs:
+      - /var/lib/postgresql/data
+  odoo:
+    image: odoo:18.0
+    depends_on: [db]
+    ports:
+      - "127.0.0.1:8169:8069"
+    environment:
+      HOST: db
+      USER: odoo
+      PASSWORD: odoo
+    volumes:
+      - ./:/mnt/seed:ro

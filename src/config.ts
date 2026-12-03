@@ -1,0 +1,109 @@
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+export interface HiddenList {
+  /** Models removed from the spec and refused by execute (BR-10). */
+  models: string[];
+  /** Fields per model removed from the spec and refused by execute (BR-10). */
+  fields: Record<string, string[]>;
+}
+
+export interface Limits {
+  timeoutMs: number;
+  memoryBytes: number;
+  searchMemoryBytes: number;
+  maxRpc: number;
+  maxOutputBytes: number;
+  defaultLimit: number;
+  maxLimit: number;
+  maxTotalRows: number;
+}
+
+export interface Config {
+  url: string;
+  db: string;
+  login: string;
+  apiKey: string;
+  limits: Limits;
+  hidden: HiddenList;
+  /** JSONL audit file, or null when disabled (BR-11). */
+  logFile: string | null;
+  /** Debug only: also write domains to the audit file (Q-09). */
+  logDomains: boolean;
+}
+
+/**
+ * Sensitive data hidden by default (Q-07). Odoo 18 names; models that are not
+ * installed are simply absent. The administrator replaces this list with
+ * ODOO_MCP_HIDDEN (a JSON file with the same shape).
+ */
+export const DEFAULT_HIDDEN: HiddenList = {
+  models: ['res.partner.bank', 'hr.contract', 'hr.payslip', 'hr.payslip.line', 'res.users.apikeys'],
+  fields: {
+    'res.partner': ['bank_ids'],
+    'hr.employee': [
+      'bank_account_id', 'identification_id', 'ssnid', 'passport_id', 'permit_no', 'visa_no',
+      'private_street', 'private_street2', 'private_city', 'private_zip', 'private_state_id',
+      'private_country_id', 'private_phone', 'private_email', 'birthday', 'place_of_birth',
+      'emergency_contact', 'emergency_phone', 'spouse_complete_name', 'spouse_birthdate',
+      'contract_id', 'contract_ids',
+    ],
+  },
+};
+
+export const DEFAULT_LIMITS: Limits = {
+  timeoutMs: 30_000,
+  memoryBytes: 64 * 1024 * 1024,
+  searchMemoryBytes: 256 * 1024 * 1024,
+  maxRpc: 100,
+  maxOutputBytes: 50 * 1024,
+  defaultLimit: 80,
+  maxLimit: 500,
+  maxTotalRows: 5_000,
+};
+
+function required(env: NodeJS.ProcessEnv, name: string): string {
+  const value = env[name]?.trim();
+  if (!value) throw new Error(`Missing environment variable ${name}`);
+  return value;
+}
+
+function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} must be a positive integer, got "${raw}"`);
+  }
+  return value;
+}
+
+export function loadHidden(path: string | undefined): HiddenList {
+  if (!path) return DEFAULT_HIDDEN;
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<HiddenList>;
+  return { models: parsed.models ?? [], fields: parsed.fields ?? {} };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const log = env.ODOO_MCP_LOG;
+  return {
+    url: required(env, 'ODOO_URL').replace(/\/+$/, ''),
+    db: required(env, 'ODOO_DB'),
+    login: required(env, 'ODOO_LOGIN'),
+    apiKey: required(env, 'ODOO_API_KEY'),
+    limits: {
+      timeoutMs: intEnv(env, 'ODOO_MCP_TIMEOUT_MS', DEFAULT_LIMITS.timeoutMs),
+      memoryBytes: intEnv(env, 'ODOO_MCP_MEMORY_MB', DEFAULT_LIMITS.memoryBytes / 1048576) * 1048576,
+      searchMemoryBytes: intEnv(env, 'ODOO_MCP_SEARCH_MEMORY_MB', DEFAULT_LIMITS.searchMemoryBytes / 1048576) * 1048576,
+      maxRpc: intEnv(env, 'ODOO_MCP_MAX_RPC', DEFAULT_LIMITS.maxRpc),
+      maxOutputBytes: intEnv(env, 'ODOO_MCP_MAX_OUTPUT_KB', DEFAULT_LIMITS.maxOutputBytes / 1024) * 1024,
+      defaultLimit: intEnv(env, 'ODOO_MCP_DEFAULT_LIMIT', DEFAULT_LIMITS.defaultLimit),
+      maxLimit: intEnv(env, 'ODOO_MCP_MAX_LIMIT', DEFAULT_LIMITS.maxLimit),
+      maxTotalRows: intEnv(env, 'ODOO_MCP_MAX_TOTAL_ROWS', DEFAULT_LIMITS.maxTotalRows),
+    },
+    hidden: loadHidden(env.ODOO_MCP_HIDDEN),
+    logFile: log === 'off' ? null : log || join(homedir(), '.odoo-code-mode-mcp', 'audit.jsonl'),
+    logDomains: env.ODOO_MCP_LOG_DOMAINS === '1',
+  };
+}

@@ -1,0 +1,242 @@
+{
+  "title": "Odoo Code Mode MCP — mockup",
+  "subtitle": "Trợ lý tra cứu chỉ đọc cho Odoo 18",
+  "lang": "vi",
+  "app": "Odoo 18 + AI client",
+  "menus": [
+    "Tùy chọn",
+    "Mua hàng"
+  ],
+  "roles": [
+    "Người dùng",
+    "Quản trị"
+  ],
+  "server_rules": [
+    {
+      "text": "search: JS lọc spec gồm các model người dùng đọc được; kết quả tối đa 50 KB",
+      "br": [
+        "BR-01"
+      ]
+    },
+    {
+      "text": "execute: QuickJS WASM, không có mạng/file/process; 30 giây, 64 MB, 100 RPC, 50 KB",
+      "br": [
+        "BR-02"
+      ]
+    },
+    {
+      "text": "Chỉ chạy với Odoo 18.x, khác thì không khởi động",
+      "br": [
+        "BR-04"
+      ]
+    },
+    {
+      "text": "Chỉ các method đọc được gửi tới Odoo; mọi method khác bị chặn trong sandbox",
+      "br": [
+        "BR-05"
+      ]
+    },
+    {
+      "text": "Mặc định limit 80, tối đa 500 dòng mỗi lần gọi, 5.000 dòng mỗi lần chạy; có cờ truncated",
+      "br": [
+        "BR-06"
+      ]
+    },
+    {
+      "text": "Lỗi Odoo trả vào script đúng loại, không kèm traceback",
+      "br": [
+        "BR-08"
+      ]
+    },
+    {
+      "text": "Context lang, tz, allowed_company_ids của người dùng; chỉ được thu hẹp công ty",
+      "br": [
+        "BR-09"
+      ]
+    },
+    {
+      "text": "Danh sách ẩn model/trường do quản trị khai, bị chặn kể cả khi Odoo cho đọc",
+      "br": [
+        "BR-10"
+      ]
+    },
+    {
+      "text": "Nhật ký trên máy: thời điểm, số lần gọi, model, số dòng, thời gian, lỗi; không key, không dữ liệu",
+      "br": [
+        "BR-11"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "apikey",
+      "kind": "dialog",
+      "menu": "1. Tạo API key (Odoo)",
+      "title": "Tùy chọn → Bảo mật tài khoản → Khóa API mới",
+      "roles": [
+        "Người dùng",
+        "Quản trị"
+      ],
+      "br": [
+        "BR-03"
+      ],
+      "fields": [
+        {
+          "label": "Mô tả khóa",
+          "type": "char",
+          "value": "Trợ lý tra cứu – máy cá nhân",
+          "required": true
+        },
+        {
+          "label": "Khóa (chỉ hiện một lần)",
+          "type": "char",
+          "value": "••••••••••••••••",
+          "readonly": true,
+          "hint": "Dán vào biến môi trường ODOO_API_KEY, không dán vào chat"
+        }
+      ],
+      "buttons": [
+        {
+          "label": "Xong",
+          "primary": true
+        }
+      ],
+      "notes": [
+        "Màn hình chuẩn của Odoo 18, không phải làm thêm gì.",
+        "AI chỉ đọc được đúng những gì người tạo khóa đọc được (BR-03)."
+      ]
+    },
+    {
+      "id": "answer",
+      "kind": "dialog",
+      "menu": "2. Câu trả lời trong chat",
+      "title": "Hỏi: Đơn mua nào đã xác nhận quá 7 ngày mà chưa nhận hàng, theo nhà cung cấp?",
+      "roles": [
+        "Người dùng"
+      ],
+      "br": [
+        "BR-07",
+        "BR-12"
+      ],
+      "alerts": [
+        {
+          "text": "Chỉ đọc: trợ lý không sửa, duyệt hay xóa gì trong Odoo.",
+          "kind": "info",
+          "br": [
+            "BR-05"
+          ]
+        }
+      ],
+      "fields": [
+        {
+          "label": "Công ty Thép Minh Long",
+          "type": "char",
+          "value": "P00041 – 86.400.000 ₫ – xác nhận 20/11 – chưa nhận",
+          "readonly": true
+        },
+        {
+          "label": "Văn phòng phẩm Sao Mai",
+          "type": "char",
+          "value": "P00044 – 3.250.000 ₫ – xác nhận 24/11 – nhận một phần",
+          "readonly": true
+        },
+        {
+          "label": "Cách tính",
+          "type": "text",
+          "value": "Model purchase.order: trạng thái = Đơn mua, ngày xác nhận trước 26/11/2026 (giờ Việt Nam), tình trạng nhận hàng khác 'Đã nhận đủ'. 2 đơn, không bị cắt.",
+          "readonly": true,
+          "br": [
+            "BR-07",
+            "BR-09"
+          ]
+        },
+        {
+          "label": "Truy vấn đã chạy",
+          "type": "text",
+          "value": "search_read purchase.order [...] → 2 dòng",
+          "readonly": true,
+          "br": [
+            "BR-07"
+          ],
+          "note": "Hiện khi người dùng mở chi tiết kết quả tool"
+        }
+      ],
+      "buttons": [],
+      "notes": [
+        "Đây là câu trả lời của AI trong client (Claude Code, Claude Desktop…), không phải màn hình Odoo. Bố cục thật là văn bản và bảng markdown.",
+        "Dòng 'Cách tính' là bắt buộc khi có con số (BR-07), để người dùng mở Odoo đối chiếu (màn hình 3)."
+      ]
+    },
+    {
+      "id": "verify",
+      "kind": "list",
+      "menu": "3. Đối chiếu trong Odoo",
+      "title": "Đơn mua",
+      "breadcrumb": [
+        "Mua hàng",
+        "Đơn mua"
+      ],
+      "roles": [
+        "Người dùng"
+      ],
+      "br": [
+        "BR-12"
+      ],
+      "filters": [
+        "Đơn mua",
+        "Xác nhận trước 26/11/2026",
+        "Chưa nhận đủ",
+        "Nhóm theo: Nhà cung cấp"
+      ],
+      "columns": [
+        {
+          "label": "Số đơn"
+        },
+        {
+          "label": "Nhà cung cấp"
+        },
+        {
+          "label": "Ngày xác nhận"
+        },
+        {
+          "label": "Tổng",
+          "num": true
+        },
+        {
+          "label": "Nhận hàng"
+        }
+      ],
+      "rows": [
+        {
+          "group": "Công ty Thép Minh Long (1)"
+        },
+        [
+          "P00041",
+          "Công ty Thép Minh Long",
+          "20/11/2026",
+          "86.400.000 ₫",
+          {
+            "text": "Chưa nhận",
+            "badge": "danger"
+          }
+        ],
+        {
+          "group": "Văn phòng phẩm Sao Mai (1)"
+        },
+        [
+          "P00044",
+          "Văn phòng phẩm Sao Mai",
+          "24/11/2026",
+          "3.250.000 ₫",
+          {
+            "text": "Nhận một phần",
+            "badge": "warning"
+          }
+        ]
+      ],
+      "notes": [
+        "Danh sách Đơn mua chuẩn của Odoo 18, lọc tay. Kết quả AI phải trùng danh sách này (AC-04, BR-12)."
+      ]
+    }
+  ]
+}

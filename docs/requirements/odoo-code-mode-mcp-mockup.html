@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Odoo Code Mode MCP — mockup</title>
+<style>
+:root { --o-brand: #714B67; --o-brand-dark: #5f3d56; --o-border: #d8dadd; --o-muted: #6c757d;
+        --o-bg: #f9fafb; --o-text: #374151; --o-link: #017e84; --o-br: #b45309; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+       color: var(--o-text); background: #eef0f3; }
+.mk { display: grid; grid-template-columns: 250px 1fr; height: 100vh; }
+.mk-side { background: #1f2430; color: #d6d9e0; overflow: auto; padding: 14px 0; }
+.mk-side h1 { font-size: 14px; color: #fff; margin: 0 16px 4px; }
+.mk-side .sub { margin: 0 16px 12px; color: #9aa1ae; font-size: 12px; }
+.mk-side label { display: block; margin: 10px 16px 4px; font-size: 11px; text-transform: uppercase;
+                 letter-spacing: .05em; color: #9aa1ae; }
+.mk-side select { margin: 0 16px; width: calc(100% - 32px); padding: 5px; border-radius: 4px;
+                  border: 0; font: inherit; }
+.mk-side .toggle { margin: 10px 16px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.mk-nav a { display: block; padding: 7px 16px; color: #d6d9e0; text-decoration: none; cursor: pointer;
+            border-left: 3px solid transparent; }
+.mk-nav a:hover { background: #2a3040; }
+.mk-nav a.active { background: #2f3647; border-left-color: #e0a3c9; color: #fff; }
+.mk-nav a.hidden-role { opacity: .4; }
+.mk-nav .kind { float: right; font-size: 10px; color: #8b93a3; text-transform: uppercase; }
+.mk-main { overflow: auto; display: flex; flex-direction: column; }
+.o-navbar { background: var(--o-brand); color: #fff; height: 46px; display: flex; align-items: center;
+            padding: 0 14px; gap: 18px; flex: none; }
+.o-navbar b { font-size: 15px; }
+.o-navbar span { opacity: .9; }
+.o-navbar .right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.avatar { width: 24px; height: 24px; border-radius: 4px; background: #2e86ab; color: #fff; display: inline-flex;
+          align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
+.o-cp { background: #fff; border-bottom: 1px solid var(--o-border); padding: 8px 16px; display: flex;
+        align-items: center; gap: 10px; flex: none; }
+.o-cp .crumb { color: var(--o-link); }
+.o-cp .crumb b { color: var(--o-text); font-weight: 600; }
+.o-search { margin-left: auto; border: 1px solid var(--o-border); border-radius: 4px; padding: 4px 8px;
+            min-width: 320px; display: flex; gap: 4px; flex-wrap: wrap; color: var(--o-muted); }
+.o-facet { background: #e9ecef; border-radius: 3px; padding: 0 6px; color: var(--o-text); font-size: 12px; }
+.btn { display: inline-block; border: 1px solid var(--o-border); background: #e7e9ed; color: var(--o-text);
+       padding: 4px 10px; border-radius: 4px; font: inherit; font-weight: 500; cursor: default; white-space: nowrap; }
+.btn.primary { background: var(--o-brand); border-color: var(--o-brand); color: #fff; }
+.btn.danger { background: #fff; color: #d23f3a; border-color: #d23f3a; }
+.btn.link { background: none; border-color: transparent; color: var(--o-link); }
+.o-content { padding: 16px; }
+.o-form { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+.o-form.no-chatter { grid-template-columns: minmax(0, 1fr); }
+.o-statusline { display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid var(--o-border);
+                border-bottom: 0; padding: 8px 12px; border-radius: 4px 4px 0 0; flex-wrap: wrap; }
+.o-statusbar { margin-left: auto; display: flex; }
+.o-statusbar span { padding: 4px 14px 4px 18px; background: #f1f3f5; color: var(--o-muted); cursor: pointer;
+                    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%);
+                    margin-left: -4px; font-size: 12px; }
+.o-statusbar span:first-child { clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%); }
+.o-statusbar span.current { background: #e2d6df; color: var(--o-brand-dark); font-weight: 600; }
+.o-sheet { background: #fff; border: 1px solid var(--o-border); border-radius: 0 0 4px 4px; padding: 20px 28px; }
+.o-smart { display: flex; justify-content: flex-end; gap: 0; margin: -20px -28px 12px; border-bottom: 1px solid var(--o-border); }
+.o-smart div { border-left: 1px solid var(--o-border); padding: 6px 14px; font-size: 12px; color: var(--o-muted); }
+.o-smart b { display: block; color: var(--o-text); font-size: 14px; }
+.o-title { font-size: 24px; font-weight: 600; margin: 4px 0 14px; }
+.o-title.placeholder { color: #b6bcc4; font-weight: 400; }
+.o-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+.o-group.full { grid-column: 1 / -1; }
+.o-group h4 { margin: 10px 0 6px; font-size: 12px; text-transform: uppercase; color: var(--o-muted);
+              border-bottom: 1px solid #eceef1; padding-bottom: 3px; }
+.o-field { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 8px; padding: 4px 0; align-items: start; }
+.o-field .lbl { font-weight: 500; }
+.o-field .lbl.req::after { content: " *"; color: #d23f3a; }
+.o-field .val { min-height: 22px; }
+.o-input { border-bottom: 1px solid #c9ced6; min-height: 22px; padding: 1px 2px; }
+.o-input.ph { color: #b6bcc4; }
+.o-input.req { border-bottom-color: var(--o-brand); background: #fbf8fa; }
+.o-field .hint { display: block; font-size: 11px; color: var(--o-muted); }
+.o-tag { display: inline-block; background: #e9ecef; border-radius: 10px; padding: 0 8px; margin: 0 4px 2px 0; font-size: 12px; }
+.o-m2o { color: var(--o-link); }
+.o-sep { grid-column: 1 / -1; font-weight: 600; text-transform: uppercase; font-size: 12px; color: var(--o-muted);
+         margin-top: 8px; border-bottom: 1px solid #eceef1; }
+.o-tabs { margin-top: 18px; }
+.o-tabs .heads { display: flex; border-bottom: 1px solid var(--o-border); gap: 2px; }
+.o-tabs .heads span { padding: 6px 14px; cursor: pointer; border: 1px solid transparent; border-bottom: 0;
+                      border-radius: 4px 4px 0 0; color: var(--o-muted); }
+.o-tabs .heads span.active { border-color: var(--o-border); background: #fff; color: var(--o-text); margin-bottom: -1px; }
+.o-tabs .body { padding: 10px 0; }
+table.o-list { width: 100%; border-collapse: collapse; background: #fff; }
+.o-list th { text-align: left; font-weight: 600; border-bottom: 2px solid var(--o-border); padding: 6px 8px; white-space: nowrap; }
+.o-list td { border-bottom: 1px solid #eceef1; padding: 6px 8px; }
+.o-list .num { text-align: right; }
+.o-list .groupby td { background: #f4f5f7; font-weight: 600; }
+.o-list .add td { color: var(--o-link); }
+.badge { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 11px; font-weight: 600;
+         background: #e9ecef; color: #495057; }
+.badge.success { background: #d1f2e0; color: #156c3c; }
+.badge.warning { background: #fdf0c6; color: #8a6300; }
+.badge.danger { background: #fbdcda; color: #a52a24; }
+.badge.info { background: #d7ecf8; color: #19608f; }
+.o-alert { border-radius: 4px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid; }
+.o-alert.info { background: #e8f4fb; border-color: #b8dcf1; }
+.o-alert.warning { background: #fff7e0; border-color: #f2d98a; }
+.o-alert.danger { background: #fdecea; border-color: #f2b8b5; }
+.o-alert.success { background: #e9f7ef; border-color: #b4e2c6; }
+.o-chatter { background: #fff; border: 1px solid var(--o-border); border-radius: 4px; padding: 10px 12px; align-self: start; }
+.o-chatter .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+.o-msg { display: grid; grid-template-columns: 28px 1fr; gap: 8px; margin-bottom: 10px; }
+.o-msg small { color: var(--o-muted); }
+.o-kanban { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.o-card { background: #fff; border: 1px solid var(--o-border); border-radius: 4px; padding: 10px 12px; }
+.o-card .t { font-weight: 600; }
+.o-card .s { color: var(--o-muted); font-size: 12px; }
+.o-card .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.o-dialog-back { background: rgba(0,0,0,.35); padding: 40px 16px; border-radius: 4px; }
+.o-dialog { background: #fff; max-width: 640px; margin: 0 auto; border-radius: 6px; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+.o-dialog header { padding: 12px 16px; border-bottom: 1px solid var(--o-border); font-size: 16px; font-weight: 600; }
+.o-dialog .b { padding: 14px 16px; }
+.o-dialog footer { padding: 10px 16px; border-top: 1px solid var(--o-border); display: flex; gap: 6px; }
+.br { display: none; font-size: 10px; font-weight: 700; color: var(--o-br); border: 1px solid #f0c98b;
+      background: #fff8eb; border-radius: 3px; padding: 0 3px; margin-left: 4px; vertical-align: middle;
+      white-space: nowrap; }
+.show-br .br { display: inline-block; }
+.cond { display: inline-block; font-size: 10px; color: #1d4ed8; background: #eef4ff; border: 1px solid #c7d7fe;
+        border-radius: 3px; padding: 0 4px; margin-left: 4px; vertical-align: middle; font-weight: 500; }
+table.o-cal { width: 100%; border-collapse: collapse; background: #fff; table-layout: fixed; }
+.o-cal th, .o-cal td { border: 1px solid #e3e6ea; padding: 4px; vertical-align: top; }
+.o-cal th { background: #f8f9fa; font-weight: 600; font-size: 12px; }
+.o-cal td.res { font-weight: 600; background: #fafbfc; width: 140px; }
+.o-event { display: block; border-radius: 3px; padding: 2px 5px; margin-bottom: 3px; font-size: 12px;
+           background: #e8e0e6; border-left: 3px solid var(--o-brand); }
+.o-event.success { background: #e3f6ec; border-left-color: #1f9254; }
+.o-event.warning { background: #fdf3d7; border-left-color: #c9a227; }
+.o-event.danger { background: #fde4e2; border-left-color: #d23f3a; }
+.o-event.info { background: #e1f0fa; border-left-color: #2b7bb9; }
+.o-settings h3 { background: #f1f3f5; margin: 14px 0 0; padding: 6px 12px; font-size: 14px; }
+.o-setting-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; background: #fff; border: 1px solid var(--o-border);
+                 border-top: 0; padding: 12px; }
+.o-setting { display: grid; grid-template-columns: 24px 1fr; gap: 4px; padding: 6px 0; }
+.o-setting .d { color: var(--o-muted); font-size: 12px; }
+.mk-server { margin: 0 16px 16px; background: #f4f6fb; border: 1px dashed #9aa9cf; border-radius: 4px; padding: 10px 14px; }
+.mk-server h3 { margin: 0 0 6px; font-size: 13px; }
+.mk-notes { margin: 16px; background: #fffbea; border: 1px dashed #e6c65c; border-radius: 4px; padding: 10px 14px; }
+.mk-notes h3 { margin: 0 0 6px; font-size: 13px; }
+.mk-notes ul { margin: 0; padding-left: 18px; }
+.mk-denied { margin: 40px auto; max-width: 520px; text-align: center; color: var(--o-muted); }
+.muted { color: var(--o-muted); }
+</style>
+</head>
+<body>
+<div class="mk" id="app"></div>
+<script type="application/json" id="spec">{"title": "Odoo Code Mode MCP — mockup", "subtitle": "Trợ lý tra cứu chỉ đọc cho Odoo 18", "lang": "vi", "app": "Odoo 18 + AI client", "menus": ["Tùy chọn", "Mua hàng"], "roles": ["Người dùng", "Quản trị"], "server_rules": [{"text": "search: JS lọc spec gồm các model người dùng đọc được; kết quả tối đa 50 KB", "br": ["BR-01"]}, {"text": "execute: QuickJS WASM, không có mạng/file/process; 30 giây, 64 MB, 100 RPC, 50 KB", "br": ["BR-02"]}, {"text": "Chỉ chạy với Odoo 18.x, khác thì không khởi động", "br": ["BR-04"]}, {"text": "Chỉ các method đọc được gửi tới Odoo; mọi method khác bị chặn trong sandbox", "br": ["BR-05"]}, {"text": "Mặc định limit 80, tối đa 500 dòng mỗi lần gọi, 5.000 dòng mỗi lần chạy; có cờ truncated", "br": ["BR-06"]}, {"text": "Lỗi Odoo trả vào script đúng loại, không kèm traceback", "br": ["BR-08"]}, {"text": "Context lang, tz, allowed_company_ids của người dùng; chỉ được thu hẹp công ty", "br": ["BR-09"]}, {"text": "Danh sách ẩn model/trường do quản trị khai, bị chặn kể cả khi Odoo cho đọc", "br": ["BR-10"]}, {"text": "Nhật ký trên máy: thời điểm, số lần gọi, model, số dòng, thời gian, lỗi; không key, không dữ liệu", "br": ["BR-11"]}], "screens": [{"id": "apikey", "kind": "dialog", "menu": "1. Tạo API key (Odoo)", "title": "Tùy chọn → Bảo mật tài khoản → Khóa API mới", "roles": ["Người dùng", "Quản trị"], "br": ["BR-03"], "fields": [{"label": "Mô tả khóa", "type": "char", "value": "Trợ lý tra cứu – máy cá nhân", "required": true}, {"label": "Khóa (chỉ hiện một lần)", "type": "char", "value": "••••••••••••••••", "readonly": true, "hint": "Dán vào biến môi trường ODOO_API_KEY, không dán vào chat"}], "buttons": [{"label": "Xong", "primary": true}], "notes": ["Màn hình chuẩn của Odoo 18, không phải làm thêm gì.", "AI chỉ đọc được đúng những gì người tạo khóa đọc được (BR-03)."]}, {"id": "answer", "kind": "dialog", "menu": "2. Câu trả lời trong chat", "title": "Hỏi: Đơn mua nào đã xác nhận quá 7 ngày mà chưa nhận hàng, theo nhà cung cấp?", "roles": ["Người dùng"], "br": ["BR-07", "BR-12"], "alerts": [{"text": "Chỉ đọc: trợ lý không sửa, duyệt hay xóa gì trong Odoo.", "kind": "info", "br": ["BR-05"]}], "fields": [{"label": "Công ty Thép Minh Long", "type": "char", "value": "P00041 – 86.400.000 ₫ – xác nhận 20/11 – chưa nhận", "readonly": true}, {"label": "Văn phòng phẩm Sao Mai", "type": "char", "value": "P00044 – 3.250.000 ₫ – xác nhận 24/11 – nhận một phần", "readonly": true}, {"label": "Cách tính", "type": "text", "value": "Model purchase.order: trạng thái = Đơn mua, ngày xác nhận trước 26/11/2026 (giờ Việt Nam), tình trạng nhận hàng khác 'Đã nhận đủ'. 2 đơn, không bị cắt.", "readonly": true, "br": ["BR-07", "BR-09"]}, {"label": "Truy vấn đã chạy", "type": "text", "value": "search_read purchase.order [...] → 2 dòng", "readonly": true, "br": ["BR-07"], "note": "Hiện khi người dùng mở chi tiết kết quả tool"}], "buttons": [], "notes": ["Đây là câu trả lời của AI trong client (Claude Code, Claude Desktop…), không phải màn hình Odoo. Bố cục thật là văn bản và bảng markdown.", "Dòng 'Cách tính' là bắt buộc khi có con số (BR-07), để người dùng mở Odoo đối chiếu (màn hình 3)."]}, {"id": "verify", "kind": "list", "menu": "3. Đối chiếu trong Odoo", "title": "Đơn mua", "breadcrumb": ["Mua hàng", "Đơn mua"], "roles": ["Người dùng"], "br": ["BR-12"], "filters": ["Đơn mua", "Xác nhận trước 26/11/2026", "Chưa nhận đủ", "Nhóm theo: Nhà cung cấp"], "columns": [{"label": "Số đơn"}, {"label": "Nhà cung cấp"}, {"label": "Ngày xác nhận"}, {"label": "Tổng", "num": true}, {"label": "Nhận hàng"}], "rows": [{"group": "Công ty Thép Minh Long (1)"}, ["P00041", "Công ty Thép Minh Long", "20/11/2026", "86.400.000 ₫", {"text": "Chưa nhận", "badge": "danger"}], {"group": "Văn phòng phẩm Sao Mai (1)"}, ["P00044", "Văn phòng phẩm Sao Mai", "24/11/2026", "3.250.000 ₫", {"text": "Nhận một phần", "badge": "warning"}]], "notes": ["Danh sách Đơn mua chuẩn của Odoo 18, lọc tay. Kết quả AI phải trùng danh sách này (AC-04, BR-12)."]}]}</script>
+<script>
+(function () {
+  "use strict";
+  const spec = JSON.parse(document.getElementById("spec").textContent);
+  const L = Object.assign({
+    vi: { role: "Đang xem với vai", state: "Trạng thái", br: "Hiện mã BR", notes: "Ghi chú để duyệt",
+          denied: "Vai này không mở được màn hình này.", chatter: ["Gửi tin", "Ghi chú", "Hoạt động"],
+          add: "Thêm dòng", newBtn: "Mới", search: "Tìm kiếm...", screens: "Màn hình", noRole: "—", server: "Quy tắc chạy ngầm (không có trên màn hình)" },
+    en: { role: "Viewing as", state: "State", br: "Show BR ids", notes: "Review notes",
+          denied: "This role cannot open this screen.", chatter: ["Send message", "Log note", "Activities"],
+          add: "Add a line", newBtn: "New", search: "Search...", screens: "Screens", noRole: "—", server: "Server-side rules (no screen)" },
+  })[spec.lang === "en" ? "en" : "vi"];
+
+  const ui = { role: spec.roles[0], screen: spec.screens[0].id, states: {}, tabs: {},
+               showBr: spec.show_br !== false };
+  spec.screens.forEach((s) => { ui.states[s.id] = s.state || (s.states || [])[0]; });
+
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    for (const child of children.flat(Infinity)) {
+      if (child === undefined || child === null || child === false) continue;
+      node.appendChild(typeof child === "object" ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+  const brs = (item) => [
+    item.when ? el("span", { class: "cond", title: item.when }, "⚑ " + item.when) : null,
+    (item.br || []).map((b) => el("span", { class: "br", title: item.note || "" }, b))];
+  const roleOk = (item) => !item.roles || item.roles.includes(ui.role);
+  const inState = (list, state) => (list || []).includes(state);
+
+  function fieldValue(f, readonly, required) {
+    const type = f.type || "char";
+    const v = f.value;
+    if (type === "boolean") return el("span", {}, v ? "☑" : "☐");
+    if (type === "many2many") {
+      const tags = Array.isArray(v) ? v : (v ? [v] : []);
+      return el("div", { class: readonly ? "" : "o-input" + (tags.length ? "" : " ph") },
+        tags.length ? tags.map((t) => el("span", { class: "o-tag" }, t)) : (readonly ? "" : f.placeholder || ""));
+    }
+    if (type === "binary") return el("span", { class: "btn" }, "📎 " + (v || "Tải lên"));
+    if (type === "selection" && Array.isArray(f.options) && !readonly) {
+      return el("div", { class: "o-input" + (v ? "" : " ph") + (required ? " req" : ""), title: f.options.join(" | ") },
+        (v || f.placeholder || f.options[0]) + "  ▾");
+    }
+    const text = v === undefined || v === null || v === "" ? "" : String(v);
+    if (readonly) return el("span", { class: type === "many2one" ? "o-m2o" : "" }, text);
+    return el("div", { class: "o-input" + (text ? "" : " ph") + (required ? " req" : "") + (type === "many2one" ? " o-m2o" : ""),
+                       style: type === "text" || type === "html" ? "min-height:44px" : null },
+      text || f.placeholder || "", type === "many2one" ? "  ▾" : "", type === "date" ? "  📅" : "");
+  }
+
+  function renderField(f, screen) {
+    const state = ui.states[screen.id];
+    if (!roleOk(f) || inState(f.invisible_in, state)) return null;
+    if (f.type === "separator") return el("div", { class: "o-sep" }, f.label, brs(f));
+    const exempt = (f.readonly_except || []).includes(ui.role);
+    const readonly = f.readonly || (inState(f.readonly_in, state) && !exempt) || (f.editable_roles && !f.editable_roles.includes(ui.role));
+    const required = !readonly && (f.required || inState(f.required_in, state));
+    return el("div", { class: "o-field" },
+      el("div", { class: "lbl" + (required ? " req" : "") }, f.label, brs(f)),
+      el("div", { class: "val" }, fieldValue(f, readonly, required), f.hint ? el("small", { class: "hint" }, f.hint) : null));
+  }
+
+  function renderButtons(buttons, screen) {
+    const state = ui.states[screen.id];
+    return (buttons || []).filter((b) => roleOk(b) && (!b.states || b.states.includes(state)))
+      .map((b) => el("span", { class: "btn " + (b.style || (b.primary ? "primary" : "")), title: b.note || "" }, b.label, brs(b)));
+  }
+
+  function renderAlerts(screen) {
+    const state = ui.states[screen.id];
+    return (screen.alerts || []).filter((a) => roleOk(a) && (!a.states || a.states.includes(state)))
+      .map((a) => el("div", { class: "o-alert " + (a.kind || "info") }, a.text, brs(a)));
+  }
+
+  function renderList(columns, rows, opts = {}) {
+    const head = el("tr", {}, columns.map((c) => el("th", { class: c.num ? "num" : "" }, c.label, brs(c))));
+    const body = (rows || []).map((row) => {
+      if (row && row.group) return el("tr", { class: "groupby" }, el("td", { colspan: columns.length }, "▾ " + row.group));
+      return el("tr", {}, row.map((cell, i) => {
+        const c = columns[i] || {};
+        if (cell && typeof cell === "object") {
+          return el("td", { class: c.num ? "num" : "" }, cell.badge ? el("span", { class: "badge " + cell.badge }, cell.text) : cell.text);
+        }
+        return el("td", { class: c.num ? "num" : "" }, cell);
+      }));
+    });
+    if (opts.editable) body.push(el("tr", { class: "add" }, el("td", { colspan: columns.length }, L.add)));
+    return el("table", { class: "o-list" }, el("thead", {}, head), el("tbody", {}, body));
+  }
+
+  function renderTabs(screen) {
+    const state = ui.states[screen.id];
+    const tabs = (screen.tabs || []).filter((t) => roleOk(t) && !inState(t.invisible_in, state));
+    if (!tabs.length) return null;
+    let active = ui.tabs[screen.id];
+    if (!tabs.some((t) => t.title === active)) active = tabs[0].title;
+    const tab = tabs.find((t) => t.title === active);
+    let body;
+    if (tab.columns) body = renderList(tab.columns, tab.rows, { editable: tab.editable && !inState(tab.readonly_in, state) });
+    else if (tab.fields) body = el("div", { class: "o-groups" }, el("div", { class: "o-group full" }, tab.fields.map((f) => renderField(f, screen))));
+    else body = el("div", { class: tab.text ? "" : "muted" }, tab.text || tab.placeholder || "");
+    return el("div", { class: "o-tabs" },
+      el("div", { class: "heads" }, tabs.map((t) => el("span", {
+        class: t.title === active ? "active" : "",
+        onclick: () => { ui.tabs[screen.id] = t.title; render(); } }, t.title, brs(t)))),
+      el("div", { class: "body" }, body));
+  }
+
+  function renderChatter(screen) {
+    if (!screen.chatter) return null;
+    const msgs = Array.isArray(screen.chatter) ? screen.chatter : [];
+    return el("div", { class: "o-chatter" },
+      el("div", { class: "bar" }, L.chatter.map((t, i) => el("span", { class: "btn" + (i === 0 ? " primary" : "") }, t))),
+      msgs.map((m) => el("div", { class: "o-msg" },
+        el("span", { class: "avatar" }, (m.author || "?").trim().slice(0, 1)),
+        el("div", {}, el("b", {}, m.author || ""), " ", el("small", {}, m.when || ""), el("div", {}, m.text || ""), brs({ br: m.br })))));  // m.when is the time here
+  }
+
+  function renderForm(screen) {
+    const state = ui.states[screen.id];
+    const statusbar = (screen.states || []).length ? el("div", { class: "o-statusbar" },
+      screen.states.map((s) => el("span", { class: s === state ? "current" : "",
+        onclick: () => { ui.states[screen.id] = s; render(); } }, s))) : null;
+    const groups = screen.groups || [{ fields: screen.fields || [] }];
+    const sheet = el("div", { class: "o-sheet" },
+      screen.smart_buttons ? el("div", { class: "o-smart" }, screen.smart_buttons.filter(roleOk).map((b) =>
+        el("div", {}, el("b", {}, b.value || ""), b.label, brs(b)))) : null,
+      renderAlerts(screen),
+      screen.record_title !== undefined || screen.title_placeholder ? el("div", {
+        class: "o-title" + (screen.record_title ? "" : " placeholder") }, screen.record_title || screen.title_placeholder) : null,
+      el("div", { class: "o-groups" }, groups.filter(roleOk).map((g) => el("div", { class: "o-group" + (g.full ? " full" : "") },
+        g.title ? el("h4", {}, g.title, brs(g)) : null, (g.fields || []).map((f) => renderField(f, screen))))),
+      renderTabs(screen));
+    const chatter = renderChatter(screen);
+    return el("div", { class: "o-form" + (chatter ? "" : " no-chatter") },
+      el("div", {}, el("div", { class: "o-statusline" }, renderButtons(screen.buttons, screen), statusbar), sheet),
+      chatter);
+  }
+
+  function renderKanban(screen) {
+    return el("div", { class: "o-kanban" }, (screen.cards || []).map((c) => el("div", { class: "o-card" },
+      el("div", { class: "t" }, c.title, brs(c)), c.subtitle ? el("div", { class: "s" }, c.subtitle) : null,
+      (c.lines || []).map((l) => el("div", {}, l)),
+      el("div", { class: "foot" }, c.button ? el("span", { class: "btn primary" }, c.button) : el("span"),
+        c.badge ? el("span", { class: "badge " + (c.badge_kind || "") }, c.badge) : null))));
+  }
+
+  function renderDialog(screen) {
+    return el("div", { class: "o-dialog-back" }, el("div", { class: "o-dialog" },
+      el("header", {}, screen.title, brs(screen)),
+      el("div", { class: "b" }, renderAlerts(screen), (screen.fields || []).map((f) => renderField(f, screen))),
+      el("footer", {}, renderButtons(screen.buttons, screen))));
+  }
+
+  function renderCalendar(screen) {
+    const resources = screen.resources || [""];
+    const events = (screen.events || []).filter(roleOk);
+    const cell = (resource, column) => events.filter((e) => (e.resource || "") === resource && e.column === column)
+      .map((e) => el("span", { class: "o-event " + (e.badge || "") }, e.text, brs(e)));
+    return el("div", {}, renderAlerts(screen), el("table", { class: "o-cal" },
+      el("thead", {}, el("tr", {}, screen.resources ? el("th", {}, screen.resource_label || "") : null,
+        (screen.columns || []).map((c) => el("th", {}, c)))),
+      el("tbody", {}, resources.map((r) => el("tr", {}, screen.resources ? el("td", { class: "res" }, r) : null,
+        (screen.columns || []).map((c) => el("td", {}, cell(r, c))))))));
+  }
+
+  function renderSettings(screen) {
+    return el("div", { class: "o-settings" }, renderAlerts(screen), (screen.sections || []).filter(roleOk).map((sec) => [
+      el("h3", {}, sec.title, brs(sec)),
+      el("div", { class: "o-setting-row" }, (sec.settings || []).filter(roleOk).map((st) => el("div", { class: "o-setting" },
+        el("span", {}, st.checkbox === false ? "" : (st.enabled ? "☑" : "☐")),
+        el("div", {}, el("b", {}, st.label), brs(st), st.description ? el("div", { class: "d" }, st.description) : null,
+          (st.fields || []).map((f) => renderField(f, screen))))))]));
+  }
+
+  function renderScreen(screen) {
+    if (!roleOk(screen)) return el("div", { class: "mk-denied" }, el("h2", {}, "🔒"), L.denied);
+    if (screen.kind === "form") return renderForm(screen);
+    if (screen.kind === "kanban") return renderKanban(screen);
+    if (screen.kind === "dialog") return renderDialog(screen);
+    if (screen.kind === "calendar") return renderCalendar(screen);
+    if (screen.kind === "settings") return renderSettings(screen);
+    return el("div", {}, renderAlerts(screen), renderList(screen.columns || [], screen.rows));
+  }
+
+  function render() {
+    const app = document.getElementById("app");
+    app.replaceChildren();
+    app.classList.toggle("show-br", ui.showBr);
+    const screen = spec.screens.find((s) => s.id === ui.screen);
+    const roleSelect = el("select", { onchange: (e) => { ui.role = e.target.value; render(); } },
+      spec.roles.map((r) => el("option", { value: r, selected: r === ui.role ? "selected" : null }, r)));
+    const side = el("div", { class: "mk-side" },
+      el("h1", {}, spec.title || "Mockup"), spec.subtitle ? el("div", { class: "sub" }, spec.subtitle) : null,
+      el("label", {}, L.role), roleSelect,
+      el("label", { class: "toggle" }, el("input", { type: "checkbox", checked: ui.showBr ? "checked" : null,
+        onchange: (e) => { ui.showBr = e.target.checked; render(); } }), L.br),
+      el("label", {}, L.screens),
+      el("nav", { class: "mk-nav" }, spec.screens.map((s) => el("a", {
+        class: (s.id === ui.screen ? "active" : "") + (roleOk(s) ? "" : " hidden-role"),
+        onclick: () => { ui.screen = s.id; render(); } }, el("span", { class: "kind" }, s.kind), s.menu || s.title))));
+    const crumbs = (screen.breadcrumb || [screen.title]);
+    const cp = el("div", { class: "o-cp" },
+      screen.kind === "list" || screen.kind === "kanban" || screen.kind === "calendar" ? el("span", { class: "btn primary" }, L.newBtn) : null,
+      el("span", { class: "crumb" }, crumbs.slice(0, -1).map((c) => [c, " / "]), el("b", {}, crumbs[crumbs.length - 1])),
+      screen.kind === "list" || screen.kind === "kanban" || screen.kind === "calendar" ? el("div", { class: "o-search" },
+        (screen.filters || []).map((f) => el("span", { class: "o-facet" }, f)), (screen.filters || []).length ? "" : L.search) : null);
+    const navbar = el("div", { class: "o-navbar" }, el("b", {}, spec.app || "Odoo"),
+      (spec.menus || []).map((m) => el("span", {}, m)),
+      el("div", { class: "right" }, el("span", {}, ui.role), el("span", { class: "avatar" }, ui.role.slice(0, 1))));
+    const notes = (screen.notes || []).length ? el("div", { class: "mk-notes" }, el("h3", {}, L.notes),
+      el("ul", {}, screen.notes.map((n) => el("li", {}, n)))) : null;
+    const server = (spec.server_rules || []).length ? el("div", { class: "mk-server" }, el("h3", {}, L.server),
+      el("ul", {}, spec.server_rules.map((r) => el("li", {}, r.text, brs(r))))) : null;
+    app.append(side, el("div", { class: "mk-main" }, navbar, cp, el("div", { class: "o-content" }, renderScreen(screen)), notes, server));
+  }
+  render();
+})();
+</script>
+</body>
+</html>

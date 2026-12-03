@@ -1,0 +1,151 @@
+/**
+ * Integration tests against a real Odoo 18 (test/odoo/docker-compose.yml + npm run seed).
+ * Each test compares what the server returns with a direct JSON-RPC call made as the same
+ * (or an admin) user, outside the sandbox.
+ */
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { coreFor, direct, keys } from './env.js';
+
+const d = keys ? describe : describe.skip;
+
+d('Odoo 18 integration', () => {
+  it('AC-01: search finds purchase models with fields and selection values', async () => {
+    const core = await coreFor('accountant');
+    const out = await core.search(`
+      const models = spec.models.filter(m => /^purchase\\.order/.test(m.model)).map(m => m.model);
+      const po = spec.models.find(m => m.model === 'purchase.order');
+      return { models, state: po.fields.state.selection.map(s => s[0]), receipt: po.fields.receipt_status?.selection?.map(s => s[0]) };`);
+    expect(out.ok).toBe(true);
+    const r = out.result as { models: string[]; state: string[]; receipt: string[] };
+    expect(r.models).toEqual(expect.arrayContaining(['purchase.order', 'purchase.order.line']));
+    expect(r.state).toEqual(expect.arrayContaining(['draft', 'purchase', 'done', 'cancel']));
+    expect(r.receipt).toEqual(['pending', 'partial', 'full']);
+  });
+
+  it('AC-02: an inventory-only user does not see account.move and cannot read it', async () => {
+    const core = await coreFor('stock_only');
+    const s = await core.search(`return spec.models.some(m => m.model === 'account.move')`);
+    expect(s.result).toBe(false);
+    const e = await core.execute(`return await odoo.searchCount('account.move', [])`);
+    expect(e.ok).toBe(false);
+    expect(e.error?.name).toBe('AccessError');
+    // Odoo itself agrees
+    await expect(direct('stock_only', 'account.move', 'search_count', [[]])).rejects.toMatchObject({ name: 'AccessError' });
+  });
+
+  it('AC-03: a salesperson (own documents) only counts their own orders, same as the web client', async () => {
+    const core = await coreFor('sales_own');
+    const out = await core.execute(`
+      const rows = await odoo.readGroup('sale.order', [['state', '=', 'sale']], ['amount_total:sum'], ['user_id']);
+      return rows.map(r => ({ user: r.user_id && r.user_id[1], total: r.amount_total, count: r.user_id_count ?? r.__count }));`);
+    expect(out.ok).toBe(true);
+    const rows = out.result as { user: string; total: number; count: number }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].user).toBe('Nguyễn Văn Bán');
+    const truth = (await direct('sales_own', 'sale.order', 'search_count', [[['state', '=', 'sale']]])) as number;
+    expect(rows[0].count).toBe(truth);
+    const all = (await direct('admin', 'sale.order', 'search_count', [[['state', '=', 'sale']]])) as number;
+    expect(all).toBeGreaterThan(truth);
+  });
+
+  it('AC-04 (D-3): overdue customer invoices per customer match a direct computation', async () => {
+    const core = await coreFor('accountant');
+    const today = new Date().toISOString().slice(0, 10);
+    const domain = [['move_type', '=', 'out_invoice'], ['state', '=', 'posted'], ['payment_state', 'in', ['not_paid', 'partial']], ['invoice_date_due', '<', today]];
+    const out = await core.execute(`
+      const g = await odoo.readGroup('account.move', ${JSON.stringify(domain)}, ['amount_residual:sum'], ['partner_id'], { orderby: 'amount_residual desc' });
+      return g.map(r => [r.partner_id[1], r.amount_residual]);`);
+    expect(out.ok).toBe(true);
+    const rows = (await direct('accountant', 'account.move', 'search_read', [domain], { fields: ['partner_id', 'amount_residual'] })) as { partner_id: [number, string]; amount_residual: number }[];
+    const truth = new Map<string, number>();
+    for (const r of rows) truth.set(r.partner_id[1], (truth.get(r.partner_id[1]) ?? 0) + r.amount_residual);
+    const got = new Map(out.result as [string, number][]);
+    expect(truth.size).toBeGreaterThan(0);
+    expect(got.size).toBe(truth.size);
+    for (const [partner, amount] of truth) expect(got.get(partner)).toBeCloseTo(amount, 2);
+    expect(out.queries?.[0]).toMatchObject({ model: 'account.move', method: 'read_group', groupby: ['partner_id'] });
+  });
+
+  it('AC-04 (D-5): customers overdue AND with a sales order this month (no single Odoo screen answers it)', async () => {
+    const core = await coreFor('accountant');
+    const out = await core.execute(`
+      const today = new Date().toISOString().slice(0, 10);
+      const monthStart = today.slice(0, 8) + '01 00:00:00';
+      const overdue = await odoo.readGroup('account.move', [['move_type', '=', 'out_invoice'], ['state', '=', 'posted'], ['payment_state', 'in', ['not_paid', 'partial']], ['invoice_date_due', '<', today]], ['amount_residual:sum'], ['partner_id']);
+      const ordering = await odoo.readGroup('sale.order', [['state', '=', 'sale'], ['date_order', '>=', monthStart]], ['amount_total:sum'], ['partner_id']);
+      const buyers = new Set(ordering.map(r => r.partner_id[0]));
+      return overdue.filter(r => buyers.has(r.partner_id[0])).map(r => r.partner_id[1]);`);
+    expect(out.ok).toBe(true);
+    expect(Array.isArray(out.result)).toBe(true);
+    expect(out.queries).toHaveLength(2);
+  });
+
+  it('D-2: confirmed purchase orders not fully received, compared with a direct read', async () => {
+    const core = await coreFor('accountant');
+    const domain = [['state', 'in', ['purchase', 'done']], ['receipt_status', '!=', 'full']];
+    const out = await core.execute(`return (await odoo.searchRead('purchase.order', ${JSON.stringify(domain)}, { fields: ['name', 'partner_id', 'date_approve'], limit: 500 })).map(r => r.name).sort();`);
+    const truth = ((await direct('accountant', 'purchase.order', 'search_read', [domain], { fields: ['name'] })) as { name: string }[]).map((r) => r.name).sort();
+    expect(truth.length).toBeGreaterThan(0);
+    expect(out.result).toEqual(truth);
+  });
+
+  it('D-4: products below their reorder minimum', async () => {
+    const core = await coreFor('accountant');
+    const out = await core.execute(`
+      const rules = await odoo.searchRead('stock.warehouse.orderpoint', [], { fields: ['product_id', 'product_min_qty', 'qty_forecast'], limit: 500 });
+      return rules.filter(r => r.qty_forecast < r.product_min_qty).map(r => r.product_id[1]);`);
+    expect(out.ok).toBe(true);
+  });
+
+  it('AC-09: two companies by default, one when narrowed, refused outside', async () => {
+    const core = await coreFor('two_companies');
+    const ids = core.userInfo.companies.map((c) => c.id);
+    expect(ids).toHaveLength(2);
+    const companyB = core.userInfo.companies.find((c) => c.name === 'Chi nhánh Đà Nẵng')!.id;
+    const out = await core.execute(`
+      const all = await odoo.searchCount('sale.order', []);
+      const onlyB = await odoo.searchCount('sale.order', [], { context: { allowed_company_ids: [${companyB}] } });
+      let outside;
+      try { await odoo.searchCount('sale.order', [], { context: { allowed_company_ids: [9999] } }); } catch (e) { outside = e.name; }
+      return { all, onlyB, outside };`);
+    expect(out.result).toEqual({ all: expect.any(Number), onlyB: 1, outside: 'AccessError' });
+    expect((out.result as { all: number }).all).toBeGreaterThan(1);
+  });
+
+  it('AC-05: write methods never reach Odoo (the record is unchanged)', async () => {
+    const core = await coreFor('accountant');
+    const before = (await direct('admin', 'res.partner', 'read', [[1]], { fields: ['name'] })) as { name: string }[];
+    const out = await core.execute(`return await odoo.call('res.partner', 'write', [[1], { name: 'HACKED' }])`);
+    expect(out.error?.name).toBe('ReadOnlyError');
+    const after = (await direct('admin', 'res.partner', 'read', [[1]], { fields: ['name'] })) as { name: string }[];
+    expect(after[0].name).toBe(before[0].name);
+  });
+
+  it('AC-12: the API key appears neither in results nor in the audit log', async () => {
+    const logFile = join(mkdtempSync(join(tmpdir(), 'ocm-it-')), 'audit.jsonl');
+    const core = await coreFor('accountant', { logFile });
+    const key = keys!.users.accountant.key;
+    const outs = [
+      await core.execute(`return await odoo.searchRead('res.partner', [], { fields: ['name'], limit: 3 })`),
+      await core.execute(`return await odoo.call('res.partner', 'read', [[999999]], { fields: ['name'] })`),
+      await core.execute(`return await odoo.searchRead('res.partner', [['no_such_field', '=', 1]])`),
+    ];
+    for (const o of outs) expect(JSON.stringify(o)).not.toContain(key);
+    const log = readFileSync(logFile, 'utf8');
+    expect(log).not.toContain(key);
+    expect(log.trim().split('\n')).toHaveLength(3);
+  });
+
+  it('AC-14: datetimes come back in UTC and the user time zone is in the spec', async () => {
+    const core = await coreFor('accountant');
+    const s = await core.search(`return [spec.odoo.user.tz, spec.odoo.notes[0]]`);
+    expect((s.result as string[])[0]).toBe('Asia/Ho_Chi_Minh');
+    expect((s.result as string[])[1]).toContain('UTC');
+    const out = await core.execute(`return (await odoo.searchRead('sale.order', [], { fields: ['date_order'], limit: 1, order: 'id desc' }))[0].date_order`);
+    const truth = ((await direct('accountant', 'sale.order', 'search_read', [[]], { fields: ['date_order'], limit: 1, order: 'id desc' })) as { date_order: string }[])[0].date_order;
+    expect(out.result).toBe(truth);
+  });
+});

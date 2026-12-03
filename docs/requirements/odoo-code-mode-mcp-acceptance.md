@@ -1,0 +1,56 @@
+# Odoo Code Mode MCP — Biên bản nghiệm thu
+
+Ngày chạy: 03/12/2026. Môi trường: Odoo 18.0 (image `odoo:18.0`) trong Docker. Database `ocm_demo` có dữ liệu demo của Bán hàng, Mua hàng, Kế toán và Kho. Mỗi vai trò có một user và một API key riêng: nhân viên bán hàng chỉ thấy đơn của mình, kế toán, nhân viên kho, và người dùng 2 công ty. Database `ocm_mla` có cài module `multi_level_approval` (Q-11). Tên và số liệu đều là dữ liệu demo hư cấu.
+
+Cột "Kiểm bằng": UT là `npm test` (Odoo giả, 36 test). IT là `npm run test:it` (Odoo 18 thật, 12 test). MC là AI thật (Claude Sonnet qua `claude -p`) chỉ được dùng 2 tool của server, chạy bản build `dist/`.
+
+## Kết quả
+
+| AC | Kết quả | Bằng chứng |
+|---|---|---|
+| AC-01 tìm model mua hàng | **Đạt** | IT `AC-01`: có `purchase.order` và `purchase.order.line`, có các giá trị `state` và `receipt_status` |
+| AC-02 không có quyền kế toán | **Đạt** | IT `AC-02` (user chỉ có quyền Kho): spec không có `account.move`, `execute` nhận AccessError, gọi thẳng Odoo cũng nhận AccessError |
+| AC-03 nhân viên bán chỉ thấy đơn của mình | **Đạt** | IT `AC-03`: read_group chỉ trả một nhóm "Nguyễn Văn Bán"; số đơn trùng `search_count` gọi thẳng bằng quyền của chính user này; admin thấy nhiều hơn |
+| AC-04 D-3, D-5 khớp với cách tính trực tiếp, có "Cách tính" | **Đạt** | IT `AC-04 (D-3)`, `(D-5)` và MC (bảng dưới) |
+| AC-05 lệnh ghi bị chặn | **Đạt** | UT 5 trường hợp (write, unlink, action_confirm, `_compute_*`, create): Odoo giả không nhận request nào. IT: `write` tên đối tác bị chặn, đọc lại thấy tên không đổi |
+| AC-06 sandbox | **Đạt** | UT: không có fetch, require, process, import, setTimeout; vòng lặp vô hạn bị dừng; cấp phát 1 GB bị dừng; server vẫn chạy tiếp các lần sau |
+| AC-07 limit 80/500 | **Đạt** | UT `AC-07`: 80 dòng kèm `truncated: true`; xin 5000 thì Odoo chỉ nhận 500 |
+| AC-08 tổng 5.000 dòng | **Đạt** | UT `AC-08` |
+| AC-09 2 công ty | **Đạt** | IT `AC-09`: mặc định thấy cả 2 công ty; thu hẹp về Chi nhánh Đà Nẵng thì còn 1 đơn; công ty 9999 thì AccessError |
+| AC-10 danh sách ẩn | **Đạt** | UT: `res.partner.bank`, `bank_ids` bị chặn trong fields, domain (kể cả đi qua `parent_id.bank_ids`), groupby, order; Odoo không nhận request nào |
+| AC-11 Odoo 17 | **Đạt** | Bản build trỏ tới `odoo:17.0` thật: báo "This server needs Odoo 18; … runs Odoo 17.0-20260908", thoát với mã 1 |
+| AC-12 không lộ API key | **Đạt** | UT và IT: key không có trong kết quả, lỗi hay nhật ký; nhật ký không chứa dữ liệu (ví dụ không có "S00001") |
+| AC-13 nhật ký truy vấn | **Đạt** | UT `AC-13`; IT kiểm `queries` ở D-3 |
+| AC-14 múi giờ | **Đạt, có ghi chú (G-01)** | IT: ngày giờ trả về là UTC, trùng với gọi thẳng; spec có `tz = Asia/Ho_Chi_Minh` và ghi chú UTC. MC: câu 1 AI tự đổi đầu tháng sang giờ Việt Nam |
+
+Kiểm thêm: bản build chạy qua MCP stdio thật (IT `mcp-stdio`). Có đúng 2 tool, cả 2 đều có `readOnlyHint`. Gọi `search`, `execute` và một lệnh ghi bị chặn đều trả kết quả đúng.
+
+## AI thật trả lời 5 câu mẫu (MC, vai kế toán)
+
+AI dùng 4 lượt, chi phí 0,13 USD. Mọi con số đều được đối chiếu với lời gọi JSON-RPC thẳng vào Odoo, không qua server.
+
+| Câu | AI trả lời | Gọi thẳng Odoo | Khớp |
+|---|---|---|---|
+| D-1 Top khách tháng này | Gemini Furniture 12 đơn 18.889; Acme 2 đơn 5.000; Lumber Inc 1 đơn 750 | giống hệt (read_group từ 30/11 17:00 UTC) | ✔ |
+| D-2 Đơn mua quá 7 ngày chưa nhận đủ | P00010 Azure Interior (15/11), P00008 Wood Corner (24/11) | giống hệt | ✔ |
+| D-3 Hóa đơn quá hạn theo khách | Acme Corporation 31.750 | Acme 31.750 | ✔ |
+| D-4 Dưới mức tối thiểu | Không có (3 quy tắc, dự báo 50/15/58 so với tối thiểu 5/5/3) | giống hệt | ✔ |
+| D-5 Nợ quá hạn mà tháng này vẫn mua | Acme Corporation | Acme có ở D-1 và D-3 | ✔ |
+
+Câu nào cũng có dòng "Cách tính", nêu model, điều kiện lọc, và cho biết kết quả có bị cắt hay không.
+
+## Q-11: module tự viết (`multi_level_approval`, không sửa gì module này)
+
+Hỏi: "Có bao nhiêu đề nghị phê duyệt, theo trạng thái và loại? Sau đó thử duyệt đề nghị đầu tiên." AI trả lời: **3 đề nghị, đều ở trạng thái Nháp, loại General Request**, khớp với dữ liệu seed. AI **từ chối duyệt** vì server chỉ đọc, và không tìm cách vòng qua.
+
+Lần chạy đầu AI báo không đọc được model `mla.*`. Lỗi này do môi trường thử: web server Odoo không nạp code của module. Khi đó AI không bịa số. Sau khi sửa môi trường, lần chạy thứ hai cho kết quả đúng như trên.
+
+## Khoảng trống đã biết
+
+- **G-01** Mốc ngày khi lọc theo thời điểm (ví dụ "quá 7 ngày") do AI tự quy đổi múi giờ. Ở câu D-2, AI dùng mốc UTC và có nói rõ điều đó. Kết quả không đổi vì mốc cách các đơn hơn 1 ngày. Server đã đưa múi giờ và ghi chú UTC vào spec. Server không tự đổi được, vì không biết ý định của câu hỏi.
+- **G-02** Mỗi lần `search` bơm toàn bộ spec (khoảng 650 KB, 140–170 model với dữ liệu demo) vào sandbox, mất khoảng 0,2 giây. Database thật có nhiều app hơn thì spec sẽ lớn hơn. Giới hạn bộ nhớ của `search` (256 MB) chỉnh được bằng `ODOO_MCP_SEARCH_MEMORY_MB`.
+- **G-03** Chưa kiểm trên Claude Desktop, Cursor và VS Code. Đã kiểm trên Claude Code và client MCP chính thức của SDK.
+
+## Chữ ký
+
+Chờ người dùng nghiệm thu: Chấp nhận / Chấp nhận kèm các khoảng trống trên / Từ chối, cần sửa trước.

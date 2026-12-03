@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+coverage/
+
+# test database secrets
+test/odoo/.keys.json
+test/odoo/.mla-key.json
