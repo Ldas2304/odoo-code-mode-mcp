@@ -1,99 +1,193 @@
+<div align="center">
+
 # Odoo Code Mode MCP
 
-A **read-only lookup assistant for Odoo 18**, built as an MCP server with only two tools, following
-Cloudflare's [Code Mode](https://blog.cloudflare.com/code-mode-mcp/) pattern:
+**Ask your Odoo 18 questions in plain language. Get numbers you can check.**
+
+[![Odoo 18](https://img.shields.io/badge/Odoo-18.0-714B67)](https://www.odoo.com)
+[![MCP](https://img.shields.io/badge/MCP-stdio-black)](https://modelcontextprotocol.io)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+[Overview](#overview) • [How it works](#how-it-works) • [Getting started](#getting-started) • [Configuration](#configuration) • [Development](#development)
+
+</div>
+
+This is a **read-only** [Model Context Protocol](https://modelcontextprotocol.io) server. It lets Claude, or any other MCP client, answer questions about an Odoo 18 database with the access rights of the person asking:
+
+> *"Which customers have overdue invoices but still ordered this month?"*
+>
+> **Acme Corporation**: 31,750 overdue; 2 orders this month (5,000).
+> *How it was computed: posted customer invoices in `account.move` that are past due and unpaid, grouped by partner; confirmed orders in `sale.order` since 1 December 00:00 local time. Nothing was truncated.*
+>
+> <sub>Odoo demo data, answered by Claude Sonnet during acceptance testing.</sub>
+
+## Overview
+
+Most Odoo MCP servers expose one tool per operation (`search_partners`, `get_invoice`, …), so the AI pulls raw rows into the chat one call at a time. This server follows Cloudflare's [Code Mode](https://blog.cloudflare.com/code-mode-mcp/) pattern instead and has **two tools**:
 
 | Tool | What the AI does with it |
 |---|---|
-| `search` | Writes JavaScript that filters a spec of every model and field the user can read |
-| `execute` | Writes JavaScript that reads Odoo with the user's own API key, inside a QuickJS/WASM sandbox, and returns a small answer |
+| `search` | Writes JavaScript that filters a spec of every model and field the user can read, to find the right names |
+| `execute` | Writes JavaScript that reads Odoo through a read-only API inside a sandbox, and returns a small answer |
 
-Instead of one tool per operation, the AI writes a short script for questions no Odoo screen answers,
-such as *"customers with overdue invoices who still ordered this month"*, combining several models in
-one call. Raw rows stay in the sandbox and only the answer reaches the conversation.
+A single `execute` call can combine sales, invoices and stock in one script. Raw rows stay in the sandbox and only the answer reaches the conversation. In our measurements, the server adds about 2,000 tokens to a typical question.
 
-## Guarantees
+Key features:
 
-- **Read-only.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get`,
-  and `name_search` reach Odoo (`default_get` is blocked: some defaults consume a sequence number). Everything else is blocked before any request is sent.
-- **The user's own rights.** Every call runs with the user's API key, so ACLs and record rules apply
-  as in the web client. The server never uses sudo.
-- **Transparent numbers.** Every `execute` result lists the queries it ran (model, method, domain,
-  rows, truncated), and the AI is told to say how each number was computed.
-- **Bounded runs.** 30 s, 64 MB, 100 Odoo calls and 5,000 rows per run. 80 rows per call by default,
-  500 at most. 50 KB of output. Each run happens in a fresh worker thread that is killed when time
-  runs out.
-- **Company and time zone.** Calls carry the user's `lang`, `tz` and companies. A script may narrow the
-  companies, never widen them. Odoo stores datetimes in UTC; scripts get `odoo.today()`,
-  `odoo.addDays()`, `odoo.dayRange(from, to)` and `odoo.toLocal()` so that "today" or "this month"
-  means the user's local days, daylight saving time included, without the AI doing the arithmetic.
-- **Fast start.** The spec (one `fields_get` per model) is built when the server starts, kept on disk
-  for the next start, and rebuilt in the background after an hour, so newly installed apps appear
-  without restarting the client. It holds field metadata only, never records.
-- **Hidden list.** Sensitive models and fields (bank accounts, contracts, payslips, private employee
-  data by default) are left out of the spec and refused, even when Odoo would allow them.
-- **No secrets in output.** The API key never appears in tool results, errors or the audit log, and
-  Odoo tracebacks are dropped.
+- **Read-only by construction.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` ever reach Odoo. Any other method is refused before a request is sent.
+- **The user's own rights.** Every call runs with the user's API key, so access rights and record rules apply exactly as in the web client. The server never uses `sudo`.
+- **Numbers you can check.** Every result lists the queries that produced it, and the AI is told to add a "How it was computed" line.
+- **A hidden list on top of Odoo rights.** By default, bank accounts, contracts, payslips and private employee data stay hidden, even when Odoo would allow them. You can add your own entries, such as cost prices or margins.
+- **Local time done right.** Odoo stores datetimes in UTC. Built-in helpers make "today" and "this month" mean the user's local days, daylight saving time included.
+- **Bounded and sandboxed.** Scripts run in [QuickJS](https://github.com/justjake/quickjs-emscripten) (WebAssembly) in a worker thread. They have no network, file system or process access, and are limited in time, memory, Odoo calls and rows.
 
-## Use it with Claude Code
+> [!IMPORTANT]
+> Query results are sent to the AI provider as part of the conversation. Before you connect a production database, check that your company allows this, and use a business plan of your AI client.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as Claude (MCP client)
+    participant S as Odoo Code Mode MCP
+    participant Q as QuickJS sandbox
+    participant O as Odoo 18
+
+    U->>C: "Overdue customers who still ordered this month?"
+    C->>S: search(code)
+    S->>Q: run code against the spec
+    Q-->>C: model and field names
+    C->>S: execute(code)
+    S->>Q: run code
+    Q->>S: odoo.readGroup(...)
+    S->>S: read-only policy, hidden list, limits
+    S->>O: JSON-RPC with the user's API key
+    O-->>Q: rows (they stay in the sandbox)
+    Q-->>C: small answer + list of queries
+    C-->>U: answer + "How it was computed"
+```
+
+Scripts in `execute` get a small API:
+
+```js
+const today = odoo.today();                                  // local date, e.g. "2026-12-04"
+const month = odoo.dayRange(today.slice(0, 8) + '01', today); // UTC bounds of this month, local time
+const groups = await odoo.readGroup('sale.order',
+  [['state', '=', 'sale'], ['date_order', '>=', month.start], ['date_order', '<', month.end]],
+  ['amount_total:sum'], ['partner_id']);
+return groups.map(g => ({ customer: g.partner_id[1], orders: g.partner_id_count, total: g.amount_total }));
+```
+
+| Function | Purpose |
+|---|---|
+| `odoo.searchRead`, `search`, `searchCount`, `read`, `readGroup`, `nameSearch`, `fieldsGet`, `call` | Read methods, with Odoo's usual arguments |
+| `odoo.today`, `addDays`, `dayRange`, `toLocal`, `toUtc` | Date helpers in the user's time zone |
+| `odoo.user` | `{ id, name, lang, tz, companies, currentCompanyId }` |
+
+## Getting started
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org) 20 or later.
+- An Odoo **18** database you can reach over HTTP(S). The server refuses to start on other versions.
+- An Odoo API key. In Odoo, open **Preferences → Account Security → New API Key**.
 
 ```bash
-npm install && npm run build
+git clone https://github.com/Ldas2304/odoo-code-mode-mcp.git
+cd odoo-code-mode-mcp
+npm install
+npm run build
+```
+
+### Claude Desktop
+
+Quit Claude Desktop completely (tray icon → **Quit**), then run:
+
+```bash
+npm run desktop -- --url https://odoo.example.com --db mydb --login me@example.com --key <api-key>
+```
+
+Start Claude Desktop again. The server appears as **odoo** in the tools menu.
+
+The script finds the configuration file of the classic installer, the Microsoft Store build or macOS. It keeps a timestamped backup and only changes the `mcpServers.odoo` entry. To take the server out again, run `npm run desktop -- --remove`.
+
+> [!WARNING]
+> Claude Desktop stores the API key in plain text in its configuration file. Create a key that only this server uses, and revoke it in Odoo when you stop using it.
+
+### Claude Code
+
+```bash
 claude mcp add odoo \
   -e ODOO_URL=https://odoo.example.com -e ODOO_DB=mydb \
-  -e ODOO_LOGIN=me@example.com -e ODOO_API_KEY=<key from Preferences → Account Security> \
+  -e ODOO_LOGIN=me@example.com -e ODOO_API_KEY=<api-key> \
   -- node /path/to/odoo-code-mode-mcp/dist/server.js
 ```
 
-## Use it with Claude Desktop
+Other MCP clients that start stdio servers should work the same way. Only Claude Desktop and Claude Code have been tested.
 
-Quit Claude Desktop completely (tray icon → Quit), then:
+## Configuration
 
-```bash
-npm install && npm run build
-npm run desktop -- --url https://odoo.example.com --db mydb --login me@example.com --key <api key>
-```
-
-Start Claude Desktop again: the server appears as **odoo** under the tools (🔨) menu. The script finds
-the config file (`%APPDATA%\Claude\` for the classic installer, `%LOCALAPPDATA%\Claude-Data\<package>\` for the
-Microsoft Store build, `~/Library/Application Support/Claude/` on macOS), keeps a timestamped backup,
-and only touches `mcpServers.odoo`. `npm run desktop -- --remove` takes the server out again. Claude
-Desktop stores the API key in plain text in that file, so use a key that only this server uses and
-revoke it in Odoo when you stop using it.
-
-Any other MCP client that runs stdio servers works the same way (Cursor, VS Code).
+All settings are environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ODOO_URL`, `ODOO_DB`, `ODOO_LOGIN`, `ODOO_API_KEY` | required | Connection; use an API key, not a password |
-| `ODOO_MCP_HIDDEN` | built-in list | JSON file `{ "models": [...], "fields": { "model": [...] } }` **added** to the built-in hidden list (`"replaceDefaults": true` to replace it). See `hidden.example.json` (cost prices and margins). A malformed file stops the server with a clear message |
-| `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | Audit file (one line per `execute`, no data, no key); `off` to disable |
-| `ODOO_MCP_LOG_DOMAINS` | off | `1` also logs domains (for debugging) |
-| `ODOO_MCP_SPEC_CACHE` | `~/.odoo-code-mode-mcp/spec-cache` | Folder for the spec kept between restarts; `off` to disable |
+| `ODOO_URL`, `ODOO_DB`, `ODOO_LOGIN`, `ODOO_API_KEY` | *required* | Connection. Use an API key, not a password. |
+| `ODOO_MCP_HIDDEN` | built-in list | JSON file of extra models and fields to hide (see below) |
+| `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | Audit file with one line per `execute`, without data or key. `off` disables it. |
+| `ODOO_MCP_LOG_DOMAINS` | off | `1` also logs the query domains (for debugging) |
+| `ODOO_MCP_SPEC_CACHE` | `~/.odoo-code-mode-mcp/spec-cache` | Where the spec (field metadata, no records) is kept between restarts. `off` disables it. |
 | `ODOO_MCP_SPEC_TTL_MIN` | `60` | Minutes before the spec is rebuilt in the background |
-| `ODOO_MCP_TIMEOUT_MS`, `ODOO_MCP_MEMORY_MB`, `ODOO_MCP_MAX_RPC`, `ODOO_MCP_MAX_OUTPUT_KB`, `ODOO_MCP_DEFAULT_LIMIT`, `ODOO_MCP_MAX_LIMIT`, `ODOO_MCP_MAX_TOTAL_ROWS` | see above | Limits |
+| `ODOO_MCP_TIMEOUT_MS` | `30000` | Time limit per script |
+| `ODOO_MCP_MEMORY_MB` / `ODOO_MCP_SEARCH_MEMORY_MB` | `64` / `256` | Sandbox memory for `execute` / `search` |
+| `ODOO_MCP_MAX_RPC` | `100` | Odoo calls per script |
+| `ODOO_MCP_DEFAULT_LIMIT` / `ODOO_MCP_MAX_LIMIT` | `80` / `500` | Rows per call when no limit is given / at most |
+| `ODOO_MCP_MAX_TOTAL_ROWS` | `5000` | Rows per script |
+| `ODOO_MCP_MAX_OUTPUT_KB` | `50` | Maximum size of the returned answer |
 
-The server refuses to start on anything other than Odoo 18.
+### Hiding more data
 
-## On a Linux server
+Point `ODOO_MCP_HIDDEN` to a JSON file. Its entries are **added** to the built-in list:
 
-QuickJS is WebAssembly, so `npm install` needs no compiler on x64, ARM or Alpine. v1 is stdio only,
-with one process per user on their own machine. An HTTP transport for a shared server is planned:
-`src/core.ts` does not depend on the transport.
+```json
+{
+  "models": ["stock.valuation.layer"],
+  "fields": {
+    "product.product": ["standard_price"],
+    "sale.order.line": ["purchase_price", "margin", "margin_percent"]
+  }
+}
+```
+
+A hidden field is refused everywhere it could leak:
+- field lists;
+- domains, including related paths;
+- `read_group` aggregates and groupings;
+- sort orders.
+
+[`hidden.example.json`](hidden.example.json) covers cost prices and margins. Add `"replaceDefaults": true` only if you really mean to drop the built-in list. If the file is malformed, the server stops and names the problem.
+
+> [!TIP]
+> Odoo's own access rights remain the main protection: the assistant never shows a user anything they could not open in the web client. Use the hidden list for data that a role may see in Odoo but that should not reach an AI.
 
 ## Development
 
 ```bash
-npm test                                          # unit tests (fake Odoo)
+npm test                                             # unit tests against a fake Odoo
 docker compose -f test/odoo/docker-compose.yml up -d
-npm run seed                                      # Odoo 18 + demo data + one user per role
-npm run test:it                                   # integration tests against real Odoo 18
-docker compose -f test/odoo/docker-compose.yml down -v
+npm run seed                                         # Odoo 18 + demo data + one user per role
+npm run test:it                                      # integration tests against real Odoo 18
 ```
 
-Requirements, the signed mockup and the acceptance report are in `docs/requirements/`. The Odoo 18
-behaviour the code relies on is cited from source in `docs/context-brief.md`.
+The test Odoo listens on `http://127.0.0.1:8169` and keeps its data in a Docker volume. `npm run seed` writes the test users' API keys to `test/odoo/.keys.json`, which git ignores. To connect Claude Desktop to the test Odoo, run `npm run desktop -- --from-seed accountant`.
 
-## License
+| Path | Contents |
+|---|---|
+| `src/` | `server.ts` (MCP tools), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts`, `odoo-client.ts` |
+| `docs/requirements/` | Business rules, acceptance scenarios, screen mockup and acceptance report |
+| `docs/context-brief.md` | The Odoo 18 behaviour the code relies on, cited from source |
 
-MIT
+> [!NOTE]
+> The server talks over stdio, with one process per user on their own machine. An HTTP transport, for a shared server and for Claude on the web, is planned. `src/core.ts` does not depend on the transport.
