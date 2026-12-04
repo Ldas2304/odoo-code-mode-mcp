@@ -26,7 +26,7 @@ Tên file theo tên server, mặc định là `odoo`. Với Claude Code, chạy 
 |---|---|---|
 | `Missing environment variable ODOO_...` | Thiếu biến kết nối | Cài lại bằng `npm run desktop` |
 | `This server needs Odoo 18 or 20; ... runs Odoo 17.0` | Sai phiên bản Odoo | Chỉ hỗ trợ 18 và 20 |
-| `This Odoo 20 API key can also write...` | Key đọc-ghi trên Odoo 20 | Tạo key chỉ đọc ([hướng dẫn](quan-ly-api-key.md)) |
+| `This Odoo 20 API key can also write...` | Công ty bật `ODOO_MCP_REQUIRE_RO_KEY=1` mà key là key thường | Tạo key chỉ đọc ([hướng dẫn](quan-ly-api-key.md)) |
 | `Odoo 20 refused the API key...` | Key sai, hết hạn hoặc đã thu hồi | Tạo key mới |
 | `Login "..." was refused by database "..."` | Odoo 18: sai login, key hoặc tên database | Kiểm lại 3 thông tin này |
 | `The API key belongs to another user than ODOO_LOGIN` | Odoo 20: key của người khác | Dùng key và login của cùng một người |

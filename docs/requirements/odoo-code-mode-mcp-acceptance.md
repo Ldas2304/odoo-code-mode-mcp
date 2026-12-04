@@ -104,7 +104,7 @@ Môi trường: Odoo 20.0 (image `odoo:20.0`, bản `20.0-20261203`) trong Docke
 | AC-11 Odoo 17 và 19 | **Đạt** | UT: không khởi động, báo "needs Odoo 18 or 20" |
 | AC-15 Các AC chạy được bằng IT, nay chạy trên Odoo 20 | **Đạt** | Cùng bộ IT chạy trên cả hai bản. Khác biệt duy nhất là test AC-01: bản 20 không còn trạng thái `done` của đơn mua. Server không gọi `/jsonrpc` lần nào: UT kiểm rằng mọi request đều đi qua `/json/2` |
 | AC-16 `readGroup` kiểu 18 trên Odoo 20 | **Đạt** | UT: lời gọi được dịch sang `formatted_read_group` (đúng aggregates, `order`, tên đặt, trường không ghi hàm tổng), kết quả có đủ khóa như Odoo 18. IT: nhóm theo khách và tháng, `lazy: false`, số đơn và tổng tiền mỗi nhóm khớp với cộng tay từ các dòng của `__domain` |
-| AC-17 Key chỉ đọc | **Đạt** | IT: key đọc-ghi thật bị từ chối khi khởi động. Admin dùng key chỉ đọc ghi thẳng vào `res.partner` thì Odoo trả `ReadOnlySqlTransaction`. UT: key định dạng cũ vẫn được nhận; key của người khác (khác `ODOO_LOGIN`) bị từ chối; sai key thì có thông báo rõ và không in key ra |
+| AC-17 Key chỉ đọc | **Đạt** | IT: key đọc-ghi thật chạy được; bật `requireReadOnlyKey` thì bị từ chối khi khởi động. Admin dùng key chỉ đọc ghi thẳng vào `res.partner` thì Odoo trả `ReadOnlySqlTransaction`. UT: key định dạng cũ vẫn được nhận; key của người khác (khác `ODOO_LOGIN`) bị từ chối; sai key thì có thông báo rõ và không in key ra |
 | AC-18 AI thật, Odoo 20 | **Đạt** | Bảng dưới |
 | AC-19 Lương, hợp đồng, nhân viên | **Đạt** | IT trên cả hai bản, dùng quyền admin: spec không có `hr.version` hay `hr.contract`, không có `wage`, `private_email`, tài khoản ngân hàng, `birthday`, nhưng vẫn có `job_id`. Đọc `wage` (qua `readGroup` có tên đặt hay qua domain) và đếm `hr.version` đều nhận `HiddenError` |
 
@@ -136,4 +136,4 @@ Kết quả: **95 UT** và **37 IT** đạt (18 IT trên mỗi bản, cộng 1 I
 - Lần 1 (03/12/2026): **Từ chối**. Người dùng yêu cầu chạy được trên Claude Desktop. Việc này đã làm xong (xem mục Claude Desktop).
 - Lần 2 (04/12/2026): **Chấp nhận kèm khoảng trống G-01 và G-02**. G-03 đã đóng.
 - Sau đó (04/12/2026), người dùng yêu cầu sửa luôn G-01 và G-02. Đã sửa, xem mục Khoảng trống. Kết quả: 48 UT và 14 IT đạt. Không còn khoảng trống nào mở.
-- Lần 3 (04/12/2026), bổ sung Odoo 20: **chờ người dùng ký**, kèm xác nhận Q-12 (chỉ nhận key chỉ đọc). Q-13 (không hỗ trợ Odoo 19) đã được người dùng xác nhận.
+- Lần 3 (04/12/2026), bổ sung Odoo 20: **chờ người dùng ký**, Q-12: người dùng chọn nhận cả key thường (bắt buộc key chỉ đọc khi bật `ODOO_MCP_REQUIRE_RO_KEY=1`). Q-13 (không hỗ trợ Odoo 19) đã được người dùng xác nhận.

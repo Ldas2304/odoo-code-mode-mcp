@@ -18,11 +18,13 @@ describe('Odoo 20 connection', () => {
     expect(s.result).toBe('20.0');
   });
 
-  it('BR-14: refuses a key that can write, unless allowed', async () => {
+  it('BR-14: accepts a key that can write; refuses it when a read-only key is required', async () => {
     const fake = fake20();
     fake.apiKey = `${'ab'.repeat(20)}_oak`;
-    await expect(coreOn(fake).init()).rejects.toThrow(/can also write.*Read-only API Key/);
-    await expect(coreOn(fake, { allowReadWriteKey: true }).init()).resolves.toBeUndefined();
+    await expect(coreOn(fake).init()).resolves.toBeUndefined();
+    await expect(coreOn(fake, { requireReadOnlyKey: true }).init()).rejects.toThrow(/can also write.*Read-only API Key/);
+    fake.apiKey = `ro_${'ab'.repeat(20)}_oak`;
+    await expect(coreOn(fake, { requireReadOnlyKey: true }).init()).resolves.toBeUndefined();
   });
 
   it('accepts keys made before the ro_/_oak format (Odoo decides)', async () => {

@@ -15,7 +15,7 @@ Nếu không biết tên database: mở `https://<địa chỉ Odoo>/web/databas
 
 ## 1. Tạo API key
 
-Nhân viên tự tạo key trên tài khoản của mình, theo [Cấp, đổi và thu hồi API key](quan-ly-api-key.md). Với Odoo 20 phải là **key chỉ đọc**. Server từ chối key đọc-ghi.
+Nhân viên tự tạo key trên tài khoản của mình, theo [Cấp, đổi và thu hồi API key](quan-ly-api-key.md). Với Odoo 20 nên dùng **key chỉ đọc**. Key thường cũng được, trừ khi công ty bật `ODOO_MCP_REQUIRE_RO_KEY=1`.
 
 ## 2. Cài mã nguồn
 

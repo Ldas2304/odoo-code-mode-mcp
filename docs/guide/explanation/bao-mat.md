@@ -16,7 +16,7 @@ Server chỉ cho gửi `search`, `search_read`, `search_count`, `read`, `read_gr
 
 ### 3. Key chỉ đọc (Odoo 20)
 
-Odoo 20 có loại API key chỉ đọc. Odoo chạy mọi lệnh của key này trên kết nối database chỉ đọc. Server bắt buộc dùng loại key này, nên kể cả khi server có lỗi chưa ai biết, Odoo vẫn không ghi gì. Odoo 18 không có loại key này, nên trên 18 chỉ có lớp 2.
+Odoo 20 có loại API key chỉ đọc. Odoo chạy mọi lệnh của key này trên kết nối database chỉ đọc, nên kể cả khi server có lỗi chưa ai biết, Odoo vẫn không ghi gì. Server nhận cả key thường. Lớp này chỉ có khi user dùng key chỉ đọc, hoặc khi công ty bật `ODOO_MCP_REQUIRE_RO_KEY=1` để bắt buộc. Odoo 18 không có loại key này, nên trên 18 chỉ có lớp 2.
 
 ### 4. Danh sách ẩn
 
@@ -35,6 +35,6 @@ Key chỉ nằm trong header hoặc thân request gửi Odoo. Key không có tro
 - **Dữ liệu đi tới nhà cung cấp AI.** Kết quả truy vấn nằm trong cuộc trò chuyện, tức là được gửi tới Anthropic. Đây là chuyện chính sách, code không giải quyết được. Cần lãnh đạo hoặc IT đồng ý, và nên dùng gói Claude cho doanh nghiệp.
 - **AI hiểu sai câu hỏi.** Server đọc đúng những gì Odoo trả, nhưng AI có thể chọn nhầm trường hay điều kiện, ví dụ ngày tạo thay vì ngày đặt. Dòng "Cách tính" và danh sách truy vấn là để bắt lỗi này. Nhân viên cần được dặn phải đọc chúng.
 - **Key nằm trên máy nhân viên.** Claude Desktop lưu key dạng chữ thường trong file cấu hình. Ai đọc được file đó thì dùng được key, trong phạm vi quyền của nhân viên. Dùng key riêng cho trợ lý và thu hồi khi không dùng nữa.
-- **Odoo 18 và key đọc-ghi.** Trên Odoo 18, hoặc khi bật `ODOO_MCP_ALLOW_RW_KEY` trên Odoo 20, key ghi được nếu dùng ở nơi khác. Server không gửi lệnh ghi, nhưng key thì không bị giới hạn.
+- **Key thường.** Trên Odoo 18, và trên Odoo 20 khi user dùng key thường, key ghi được nếu dùng ở nơi khác. Server không gửi lệnh ghi, nhưng key thì không bị giới hạn.
 - **Nhật ký chỉ ở máy từng người.** Không có nhật ký tập trung. Phía Odoo vẫn ghi theo từng user.
 - **Danh sách ẩn chỉ tốt bằng người viết nó.** Một thông tin thường nằm ở nhiều trường. Ẩn `standard_price` mà quên `stock.quant.value` thì AI vẫn suy ra được giá vốn.

@@ -233,8 +233,10 @@ d('Odoo %i integration', (major, { coreFor, direct, keys }) => {
     expect(fields.filter((f) => ['standard_price', 'avg_cost', 'total_value', 'value_svl'].includes(f))).toEqual([]);
   });
 
-  it.runIf(major >= 20)('BR-14 (Odoo 20): a read/write key is refused; a read-only key cannot write even directly', async () => {
-    await expect(coreFor('accountant_rw')).rejects.toThrow(/can also write/);
+  it.runIf(major >= 20)('BR-14 (Odoo 20): a read/write key works, or is refused on request; a read-only key cannot write even directly', async () => {
+    const rw = await coreFor('accountant_rw');
+    expect((await rw.execute(`return await odoo.searchCount('sale.order', [])`)).ok).toBe(true);
+    await expect(coreFor('accountant_rw', { requireReadOnlyKey: true })).rejects.toThrow(/can also write/);
     // admin may write res.partner 1 in Odoo, so only the read-only key stops it
     await expect(direct('admin', 'res.partner', 'write', { ids: [1], vals: { name: 'HACKED' } })).rejects.toThrow(/read-only transaction/);
   });

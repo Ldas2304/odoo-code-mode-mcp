@@ -82,11 +82,12 @@ export class CodeModeCore {
       throw new CodeModeError('VersionError', `This server needs Odoo ${SUPPORTED_MAJORS.join(' or ')}; ${this.config.url} runs Odoo ${version.server_version}.`);
     }
     // BR-14: Odoo 20 can enforce read-only itself. A read-only key ("ro_..."; odoo/tools/api_key.py)
-    // gets a read-only database cursor (odoo/http/router.py), so refuse read/write keys.
-    if (major >= 20 && isReadWriteApiKey(this.config.apiKey) && !this.config.allowReadWriteKey) {
+    // gets a read-only database cursor (odoo/http/router.py). Both kinds are accepted (Q-12); a company
+    // can require the read-only kind with ODOO_MCP_REQUIRE_RO_KEY=1.
+    if (major >= 20 && isReadWriteApiKey(this.config.apiKey) && this.config.requireReadOnlyKey) {
       throw new CodeModeError(
         'AuthenticationError',
-        'This Odoo 20 API key can also write. Create a read-only key instead (Preferences → Account Security → Create Read-only API Key; it starts with "ro_"), or set ODOO_MCP_ALLOW_RW_KEY=1.',
+        'This Odoo 20 API key can also write, and ODOO_MCP_REQUIRE_RO_KEY=1 asks for a read-only key. Create one in Preferences → Account Security → Create Read-only API Key (it starts with "ro_").',
       );
     }
     this.version = version.server_version;

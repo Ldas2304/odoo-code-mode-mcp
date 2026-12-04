@@ -14,7 +14,7 @@ Server biết phiên bản bằng cách hỏi `GET /json/version` trước khi �
 
 Odoo 20 có thêm nút **Create Read-only API Key**. Key loại này bắt đầu bằng `ro_`, và Odoo chạy mọi lệnh của nó trên kết nối database chỉ đọc. Lệnh ghi nào lọt tới cũng bị PostgreSQL từ chối.
 
-Server bắt buộc dùng loại key này trên Odoo 20. Như vậy việc "chỉ đọc" không còn dựa riêng vào code của server, mà có Odoo bảo đảm thêm. Odoo 18 không có key chỉ đọc.
+Dùng key này thì việc "chỉ đọc" không còn dựa riêng vào code của server, mà có Odoo bảo đảm thêm. Server nhận cả key thường, theo quyết định của người dùng khi nghiệm thu. Công ty muốn bắt buộc thì đặt `ODOO_MCP_REQUIRE_RO_KEY=1`. Odoo 18 không có key chỉ đọc.
 
 ## `read_group` đổi hẳn
 

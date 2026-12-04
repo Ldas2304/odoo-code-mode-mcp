@@ -35,8 +35,8 @@ export interface Config {
   specCacheDir: string | null;
   /** After this long the spec is rebuilt in the background (G-02). */
   specTtlMs: number;
-  /** Odoo 20: accept an API key that can also write (BR-14). Off by default. */
-  allowReadWriteKey?: boolean;
+  /** Odoo 20: refuse an API key that can also write (BR-14). Off by default (Q-12). */
+  requireReadOnlyKey?: boolean;
 }
 
 /**
@@ -162,6 +162,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logDomains: env.ODOO_MCP_LOG_DOMAINS === '1',
     specCacheDir: specCache === 'off' ? null : specCache || join(homedir(), '.odoo-code-mode-mcp', 'spec-cache'),
     specTtlMs: intEnv(env, 'ODOO_MCP_SPEC_TTL_MIN', 60) * 60_000,
-    allowReadWriteKey: env.ODOO_MCP_ALLOW_RW_KEY === '1',
+    requireReadOnlyKey: env.ODOO_MCP_REQUIRE_RO_KEY === '1',
   };
 }

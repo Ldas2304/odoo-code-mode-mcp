@@ -36,7 +36,7 @@ A single `execute` call can combine sales, invoices and stock in one script. Raw
 
 Key features:
 
-- **Read-only by construction.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` ever reach Odoo. Any other method is refused before a request is sent. On Odoo 20 the server also requires a read-only API key, so Odoo itself refuses any write.
+- **Read-only by construction.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` ever reach Odoo. Any other method is refused before a request is sent. On Odoo 20 you can also give it a read-only API key, so Odoo itself refuses any write.
 - **One API for Odoo 18 and 20.** Scripts are written the same way for both. The server talks JSON-RPC to Odoo 18 and the newer JSON-2 API to Odoo 20, and maps Odoo 20's changed `read_group` back to the Odoo 18 shape.
 - **The user's own rights.** Every call runs with the user's API key, so access rights and record rules apply exactly as in the web client. The server never uses `sudo`.
 - **Numbers you can check.** Every result lists the queries that produced it, and the AI is told to add a "How it was computed" line.
@@ -95,7 +95,7 @@ return groups.map(g => ({ customer: g.partner_id[1], orders: g.partner_id_count,
 - [Node.js](https://nodejs.org) 20 or later.
 - An Odoo **18** or **20** database you can reach over HTTP(S). The server refuses to start on other versions.
 - An Odoo API key. In Odoo, open **Preferences → Account Security**:
-  - Odoo 20: click **Create Read-only API Key**. The key starts with `ro_`. The server refuses keys that can write.
+  - Odoo 20: click **Create Read-only API Key** (recommended; the key starts with `ro_` and Odoo refuses any write) or **New API Key**. The server accepts both.
   - Odoo 18: click **New API Key**. Odoo 18 has no read-only keys, so read-only is enforced by the server.
 
 ```bash
@@ -149,7 +149,7 @@ All settings are environment variables.
 | `ODOO_MCP_DEFAULT_LIMIT` / `ODOO_MCP_MAX_LIMIT` | `80` / `500` | Rows per call when no limit is given / at most |
 | `ODOO_MCP_MAX_TOTAL_ROWS` | `5000` | Rows per script |
 | `ODOO_MCP_MAX_OUTPUT_KB` | `50` | Maximum size of the returned answer |
-| `ODOO_MCP_ALLOW_RW_KEY` | off | Odoo 20 only: `1` accepts an API key that can also write. Prefer a read-only key. |
+| `ODOO_MCP_REQUIRE_RO_KEY` | off | Odoo 20 only: `1` refuses an API key that can also write, so every user must use a read-only key. |
 
 ### Hiding more data
 

@@ -9,14 +9,14 @@ Mọi cấu hình đều là biến môi trường của tiến trình server. V
 | `ODOO_URL` | Địa chỉ Odoo, ví dụ `https://odoo.congty.vn`. Dấu `/` ở cuối được bỏ đi |
 | `ODOO_DB` | Tên database |
 | `ODOO_LOGIN` | Login của user. Trên Odoo 20, server kiểm key có đúng là của login này không |
-| `ODOO_API_KEY` | API key của user, không phải mật khẩu. Odoo 20 cần key chỉ đọc |
+| `ODOO_API_KEY` | API key của user, không phải mật khẩu. Odoo 20 nên dùng key chỉ đọc |
 
 ## Bảo mật và nhật ký
 
 | Biến | Mặc định | Nội dung |
 |---|---|---|
 | `ODOO_MCP_HIDDEN` | danh sách có sẵn | Đường dẫn file JSON ẩn thêm model và trường. Được gộp với [danh sách mặc định](danh-sach-an.md) |
-| `ODOO_MCP_ALLOW_RW_KEY` | tắt | Chỉ cho Odoo 20: `1` để nhận key đọc-ghi. Không nên bật |
+| `ODOO_MCP_REQUIRE_RO_KEY` | tắt | Chỉ cho Odoo 20: `1` để từ chối key thường, bắt mọi người dùng key chỉ đọc |
 | `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | File nhật ký, mỗi lần `execute` một dòng. `off` để tắt |
 | `ODOO_MCP_LOG_DOMAINS` | tắt | `1` để ghi cả domain vào nhật ký, chỉ dùng khi gỡ lỗi |
 
@@ -53,4 +53,4 @@ Server nhận Odoo **18.x** và **20.x**:
 | Đọc phiên bản | `common.version` qua `/jsonrpc` | `GET /json/version` |
 | Giao thức | JSON-RPC `/jsonrpc` | JSON-2 `/json/2/<model>/<method>` |
 | Xác thực | `common.authenticate` với login và key | Key gửi trong header `Authorization: bearer` |
-| Key chỉ đọc | không có | bắt buộc (trừ khi `ODOO_MCP_ALLOW_RW_KEY=1`) |
+| Key chỉ đọc | không có | nên dùng; bắt buộc khi `ODOO_MCP_REQUIRE_RO_KEY=1` |

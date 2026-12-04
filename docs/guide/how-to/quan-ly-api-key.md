@@ -7,18 +7,20 @@ Server đăng nhập Odoo bằng API key của từng nhân viên, không dùng 
 1. Đăng nhập Odoo bằng tài khoản của nhân viên.
 2. Bấm ảnh đại diện ở góc phải → **Preferences** (Tùy chọn) → tab **Account Security** (Bảo mật tài khoản).
 3. Tạo key:
-   - **Odoo 20:** bấm **Create Read-only API Key**. Key bắt đầu bằng `ro_`. Odoo chạy mọi lệnh của key này trên kết nối database chỉ đọc.
+   - **Odoo 20:** nên bấm **Create Read-only API Key**. Key bắt đầu bằng `ro_`. Odoo chạy mọi lệnh của key này trên kết nối database chỉ đọc. Key thường (**New API Key**) cũng dùng được.
    - **Odoo 18:** bấm **New API Key**. Bản 18 không có key chỉ đọc, nên chỉ có server chặn lệnh ghi.
 4. Odoo hỏi lại mật khẩu. Nhập mô tả dễ nhận ra, ví dụ "Claude - máy văn phòng", và chọn thời hạn.
 5. Chép key ngay. Odoo chỉ hiện key một lần.
 
 Thời hạn dài nhất tùy nhóm quyền của user, do Odoo quy định. Hết hạn thì server báo key bị từ chối: tạo key mới rồi cài lại.
 
-## Dùng key đọc-ghi trên Odoo 20
+## Key thường hay key chỉ đọc trên Odoo 20
 
-Không nên. Nếu buộc phải dùng (ví dụ key cũ của một tích hợp khác), đặt biến `ODOO_MCP_ALLOW_RW_KEY=1`. Server vẫn chặn mọi lệnh ghi, nhưng mất lớp bảo vệ của chính Odoo.
+Server nhận cả hai. Với cả hai loại, trợ lý chỉ đọc được những gì user đó xem được trong Odoo, và server chặn mọi lệnh ghi.
 
-Key tạo trước khi Odoo đổi định dạng key (không có `ro_` ở đầu và `_oak` ở cuối) thì server không biết là loại nào, nên vẫn nhận.
+Khác nhau ở chỗ nếu key bị lộ. Key thường cho người lấy được nó sửa và xóa dữ liệu bằng tài khoản của nhân viên. Key chỉ đọc thì chỉ cho xem. Vì vậy nên dùng key chỉ đọc.
+
+Công ty muốn bắt buộc key chỉ đọc thì đặt `ODOO_MCP_REQUIRE_RO_KEY=1` trong cấu hình. Server sẽ từ chối key thường lúc khởi động. Key tạo trước khi Odoo đổi định dạng key (không có `ro_` ở đầu và `_oak` ở cuối) thì server không biết là loại nào, nên vẫn nhận.
 
 ## Đổi key
 

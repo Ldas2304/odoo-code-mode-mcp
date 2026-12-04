@@ -45,7 +45,7 @@ Ngoài phạm vi (v1):
 
 ### 4.1 Khởi động
 1. Server đọc biến môi trường `ODOO_URL`, `ODOO_DB`, `ODOO_LOGIN`, `ODOO_API_KEY`.
-2. Server đọc phiên bản (`GET /json/version`, hoặc `common.version` với Odoo 18). Nếu không phải 18.x hay 20.x thì dừng và báo lý do (BR-04). Với Odoo 20, key đọc-ghi bị từ chối (BR-14).
+2. Server đọc phiên bản (`GET /json/version`, hoặc `common.version` với Odoo 18). Nếu không phải 18.x hay 20.x thì dừng và báo lý do (BR-04). Với Odoo 20, key đọc-ghi chỉ bị từ chối khi bật `ODOO_MCP_REQUIRE_RO_KEY=1` (BR-14).
 3. Server đăng nhập để lấy uid, rồi đọc ngôn ngữ, múi giờ và các công ty được phép của người dùng (BR-09). Sai key thì dừng, nhưng không in key ra.
 
 ### 4.2 Một câu hỏi điển hình
@@ -100,7 +100,7 @@ D-5 là câu không có màn hình sẵn nào trả lời: đây là lý do làm
   - `name_search`: tham số `args` được đổi thành `domain`.
 
   Spec ghi phiên bản (`spec.odoo.version`). Danh sách ẩn và các giới hạn áp dụng như nhau ở cả hai phiên bản.
-- **BR-14** Với Odoo 20, server chỉ nhận **API key chỉ đọc**. Key này bắt đầu bằng `ro_` và được tạo bằng nút "Create Read-only API Key". Odoo chạy mọi lệnh của key này trên kết nối database chỉ đọc, nên dù server có lỗi thì cũng không ghi được gì. Key đọc-ghi bị từ chối lúc khởi động, kèm hướng dẫn tạo key chỉ đọc, trừ khi quản trị đặt `ODOO_MCP_ALLOW_RW_KEY=1`. Key tạo theo định dạng cũ (không có `ro_` hay `_oak`) không phân biệt được nên vẫn được nhận. Ngoài ra, server kiểm key có đúng là của `ODOO_LOGIN` không.
+- **BR-14** Với Odoo 20, server nhận cả key thường và **API key chỉ đọc**, và khuyên dùng key chỉ đọc. Key này bắt đầu bằng `ro_` và được tạo bằng nút "Create Read-only API Key". Odoo chạy mọi lệnh của key này trên kết nối database chỉ đọc, nên dù server có lỗi thì cũng không ghi được gì. Quyền đọc theo phân quyền Odoo của user với cả hai loại key (BR-03). Công ty muốn bắt buộc key chỉ đọc thì đặt `ODOO_MCP_REQUIRE_RO_KEY=1`: key đọc-ghi khi đó bị từ chối lúc khởi động, kèm hướng dẫn tạo key chỉ đọc. Key tạo theo định dạng cũ (không có `ro_` hay `_oak`) không phân biệt được nên vẫn được nhận. Ngoài ra, server kiểm key có đúng là của `ODOO_LOGIN` không.
 
 ## 8. Kịch bản nghiệm thu
 
@@ -124,7 +124,7 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
 | AC-14 | Người dùng | D-2 (ngày giờ) → số ngày chờ tính theo múi giờ Asia/Ho_Chi_Minh của người dùng, không lệch 7 tiếng | 09, 12 | IT |
 | AC-15 | Kế toán, Odoo 20 | Mọi AC chạy được bằng IT (AC-01..04, 09, 10, 12, 14) chạy lại trên Odoo 20 → cùng kết quả như Odoo 18; Odoo không ghi cảnh báo `/jsonrpc` | 04, 13 | IT |
 | AC-16 | Kế toán, Odoo 20 | `readGroup` kiểu 18 (`fields`, `groupby`, `orderby`, `lazy`, tên đặt, trường không ghi hàm tổng) → cùng khóa kết quả như Odoo 18, số khớp với tổng tính từ từng dòng | 13 | UT, IT |
-| AC-17 | Quản trị, Odoo 20 | Dùng key đọc-ghi → không khởi động, báo cách tạo key chỉ đọc. Dùng key chỉ đọc và ghi thẳng vào Odoo (không qua server) → Odoo từ chối | 14 | UT, IT |
+| AC-17 | Quản trị, Odoo 20 | Dùng key đọc-ghi → chạy bình thường. Bật `ODOO_MCP_REQUIRE_RO_KEY=1` mà dùng key đọc-ghi → không khởi động, báo cách tạo key chỉ đọc. Dùng key chỉ đọc và ghi thẳng vào Odoo (không qua server) → Odoo từ chối | 14 | UT, IT |
 | AC-18 | Kế toán, Odoo 20 | D-1..D-5 và "hôm qua tạo bao nhiêu đơn" hỏi AI thật → số khớp khi gọi thẳng Odoo 20 | 12, 13 | MC |
 | AC-19 | Quản trị (admin Odoo) | Lương, hợp đồng (`hr.contract` ở 18, `hr.version` ở 20), tài khoản ngân hàng và ngày sinh nhân viên không có trong spec và bị chặn khi đọc, trên cả hai phiên bản | 10 | IT |
 
@@ -165,6 +165,6 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
 
 Người dùng yêu cầu: "viết cho cả odoo 18 và 20", chọn làm server hỗ trợ Odoo 20 trước rồi mới viết tài liệu. Những gì Odoo 20 đổi so với 18 đã được kiểm trong mã nguồn, có dẫn dòng ở `docs/context-brief.md`. Thêm BR-13, BR-14 và AC-15..AC-19. BR-04 nay nhận cả 18.x và 20.x.
 
-Quyết định Claude đề xuất, chờ người dùng xác nhận khi nghiệm thu:
-- **Q-12** Với Odoo 20, chỉ nhận key chỉ đọc (BR-14). Muốn dùng key thường thì đặt `ODOO_MCP_ALLOW_RW_KEY=1`.
+Quyết định khi nghiệm thu:
+- **Q-12** Claude đề xuất chỉ nhận key chỉ đọc trên Odoo 20. Người dùng chọn ngược lại (04/12/2026: "cho phép nhé. có thể theo phân quyền của họ thì tốt"): nhận cả key thường, quyền đọc theo phân quyền Odoo của từng user. Key chỉ đọc vẫn được khuyên dùng, và bắt buộc được bằng `ODOO_MCP_REQUIRE_RO_KEY=1` (BR-14).
 - **Q-13** Không hỗ trợ Odoo 19 (người dùng xác nhận 04/12/2026: "không hỗ trợ odoo 19 nhé"). Hướng xây đã sẵn: bản 19 có JSON-2 nhưng `read_group` vẫn theo kiểu cũ. Thêm khi có người cần.
