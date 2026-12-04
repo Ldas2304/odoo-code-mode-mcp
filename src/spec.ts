@@ -101,7 +101,8 @@ export async function buildSpec(client: OdooClient, hidden: HiddenList, user: Us
       version,
       user,
       notes: [
-        'Datetime values are returned in UTC as "YYYY-MM-DD HH:MM:SS". Convert to the user time zone (odoo.user.tz) before showing them or comparing them with local dates.',
+        'Datetime values are returned in UTC as "YYYY-MM-DD HH:MM:SS". In execute, never compute time zone offsets yourself: filter local days with odoo.dayRange(from, to) and show values with odoo.toLocal(utc).',
+        'read_group with a datetime groupby such as date_order:month already groups by the user time zone.',
         'Date fields ("date" type) have no time zone.',
         'Many2one values are returned as [id, display_name] or false.',
         'Monetary amounts are in the currency of the record (usually a currency_id field).',

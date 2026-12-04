@@ -46,6 +46,7 @@ export class FakeOdoo {
       acc_number: { type: 'char', string: 'Account Number', store: true },
     },
   };
+  userTz: string | false = 'Asia/Ho_Chi_Minh';
   /** Each call answers after this many ms (to test timeouts while waiting on Odoo). */
   delayMs = 0;
 
@@ -85,7 +86,7 @@ export class FakeOdoo {
       throw Object.assign(new Error('Access to unauthorized or invalid companies.'), { name: 'AccessError' });
     }
     if (model === 'res.users' && modelMethod === 'read') {
-      return [{ id: 7, name: 'Demo User', lang: 'vi_VN', tz: 'Asia/Ho_Chi_Minh', company_ids: [1, 2], company_id: [1, 'Company A'] }];
+      return [{ id: 7, name: 'Demo User', lang: 'vi_VN', tz: this.userTz, company_ids: [1, 2], company_id: [1, 'Company A'] }];
     }
     if (model === 'res.company' && modelMethod === 'read') return [{ id: 1, name: 'Company A' }, { id: 2, name: 'Company B' }];
     if (model === 'ir.model' && modelMethod === 'get_available_models') {
@@ -126,6 +127,8 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     hidden: DEFAULT_HIDDEN,
     logFile: null,
     logDomains: false,
+    specCacheDir: null,
+    specTtlMs: 3_600_000,
     ...overrides,
   };
 }

@@ -2,7 +2,7 @@
 
 Ngày chạy: 03/12/2026. Môi trường: Odoo 18.0 (image `odoo:18.0`) trong Docker. Database `ocm_demo` có dữ liệu demo của Bán hàng, Mua hàng, Kế toán và Kho. Mỗi vai trò có một user và một API key riêng: nhân viên bán hàng chỉ thấy đơn của mình, kế toán, nhân viên kho, và người dùng 2 công ty. Database `ocm_mla` có cài module `multi_level_approval` (Q-11). Tên và số liệu đều là dữ liệu demo hư cấu.
 
-Cột "Kiểm bằng": UT là `npm test` (Odoo giả, 36 test). IT là `npm run test:it` (Odoo 18 thật, 12 test). MC là AI thật (Claude Sonnet qua `claude -p`) chỉ được dùng 2 tool của server, chạy bản build `dist/`.
+Cột "Kiểm bằng": UT là `npm test` (Odoo giả, 48 test). IT là `npm run test:it` (Odoo 18 thật, 14 test). MC là AI thật (Claude Sonnet qua `claude -p`) chỉ được dùng 2 tool của server, chạy bản build `dist/`.
 
 ## Kết quả
 
@@ -57,11 +57,17 @@ Người dùng từ chối lần nghiệm thu đầu và yêu cầu chạy đư�
 
 ## Khoảng trống đã biết
 
-- **G-01** Mốc ngày khi lọc theo thời điểm (ví dụ "quá 7 ngày") do AI tự quy đổi múi giờ. Ở câu D-2, AI dùng mốc UTC và có nói rõ điều đó. Kết quả không đổi vì mốc cách các đơn hơn 1 ngày. Server đã đưa múi giờ và ghi chú UTC vào spec. Server không tự đổi được, vì không biết ý định của câu hỏi.
-- **G-02** Mỗi lần `search` bơm toàn bộ spec (khoảng 650 KB, 140–170 model với dữ liệu demo) vào sandbox, mất khoảng 0,2 giây. Database thật có nhiều app hơn thì spec sẽ lớn hơn. Giới hạn bộ nhớ của `search` (256 MB) chỉnh được bằng `ODOO_MCP_SEARCH_MEMORY_MB`.
+- ~~G-01 Mốc ngày do AI tự quy đổi múi giờ.~~ Đã sửa ngày 04/12/2026. `execute` có thêm các hàm `odoo.today()`, `odoo.addDays()`, `odoo.dayRange(từ, đến)`, `odoo.toLocal()` và `odoo.toUtc()`. Các hàm này tính theo múi giờ của user, kể cả khi có giờ mùa hè. Mô tả tool và spec yêu cầu AI dùng các hàm này, không tự cộng trừ giờ. Kiểm bằng UT (Asia/Ho_Chi_Minh, Europe/Paris, user không đặt múi giờ, đầu vào sai) và IT: tháng này tính bằng `dayRange` đếm ra đúng số đơn như khi gọi thẳng Odoo với mốc 17:00 UTC. MC (Claude Sonnet, vai kế toán) hỏi "tháng này có bao nhiêu đơn bán, tổng tiền, và hôm qua tạo bao nhiêu đơn". AI trả lời 16 đơn, 25.016,50 và 26 đơn. Gọi thẳng Odoo cũng ra 16 đơn, 25.016,50 và 26 đơn. Mốc trong domain đúng: 30/11 17:00 UTC cho tháng, 02/12 17:00 UTC cho hôm qua. Nhật ký không ghi mã script, nên không thấy AI dùng hàm nào, chỉ thấy các mốc này.
+- ~~G-02 Spec nặng, câu hỏi đầu chậm, spec cũ đến khi tắt Desktop.~~ Đã sửa ngày 04/12/2026:
+  - Server dựng spec ngay khi khởi động, không đợi câu hỏi đầu tiên.
+  - Spec được lưu trên đĩa. Lần sau mở Desktop, câu hỏi đầu tiên mất **0,11 giây** thay vì khoảng 2–4 giây (168 model), rồi spec được làm mới ngầm. File chỉ chứa tên model và tên trường, không chứa dữ liệu.
+  - Spec được làm mới ngầm sau 60 phút (`ODOO_MCP_SPEC_TTL_MIN`). Trong lúc làm mới, spec cũ vẫn trả lời. Nếu làm mới lỗi, spec cũ được giữ nguyên.
+  - Spec được chuyển thành chuỗi một lần rồi dùng lại. Mỗi lần `search` mất khoảng 0,1 giây; với spec gấp 5 lần (3,6 MB) mất 0,2 giây.
+  - Spec cũ chỉ có thể hiện một model mà user đã mất quyền; Odoo vẫn từ chối khi đọc model đó.
 - ~~G-03 Chưa kiểm trên Cursor và VS Code.~~ Đóng ngày 04/12/2026: người dùng cho biết nhân sự chỉ dùng Claude Desktop, Claude Code và có thể cả Claude web. Desktop và Claude Code đã kiểm. Claude web không chạy được server stdio trên máy người dùng, nên cần bản HTTP (Q-04, để sau).
 
 ## Chữ ký
 
 - Lần 1 (03/12/2026): **Từ chối**. Người dùng yêu cầu chạy được trên Claude Desktop. Việc này đã làm xong (xem mục Claude Desktop).
 - Lần 2 (04/12/2026): **Chấp nhận kèm khoảng trống G-01 và G-02**. G-03 đã đóng.
+- Sau đó (04/12/2026), người dùng yêu cầu sửa luôn G-01 và G-02. Đã sửa, xem mục Khoảng trống. Kết quả: 48 UT và 14 IT đạt. Không còn khoảng trống nào mở.

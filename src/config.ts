@@ -31,6 +31,10 @@ export interface Config {
   logFile: string | null;
   /** Debug only: also write domains to the audit file (Q-09). */
   logDomains: boolean;
+  /** Folder where the spec is kept between restarts, or null when disabled (G-02). */
+  specCacheDir: string | null;
+  /** After this long the spec is rebuilt in the background (G-02). */
+  specTtlMs: number;
 }
 
 /**
@@ -87,6 +91,7 @@ export function loadHidden(path: string | undefined): HiddenList {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const log = env.ODOO_MCP_LOG;
+  const specCache = env.ODOO_MCP_SPEC_CACHE;
   return {
     url: required(env, 'ODOO_URL').replace(/\/+$/, ''),
     db: required(env, 'ODOO_DB'),
@@ -105,5 +110,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     hidden: loadHidden(env.ODOO_MCP_HIDDEN),
     logFile: log === 'off' ? null : log || join(homedir(), '.odoo-code-mode-mcp', 'audit.jsonl'),
     logDomains: env.ODOO_MCP_LOG_DOMAINS === '1',
+    specCacheDir: specCache === 'off' ? null : specCache || join(homedir(), '.odoo-code-mode-mcp', 'spec-cache'),
+    specTtlMs: intEnv(env, 'ODOO_MCP_SPEC_TTL_MIN', 60) * 60_000,
   };
 }

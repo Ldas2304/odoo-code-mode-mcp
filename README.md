@@ -24,7 +24,12 @@ one call. Raw rows stay in the sandbox and only the answer reaches the conversat
   500 at most. 50 KB of output. Each run happens in a fresh worker thread that is killed when time
   runs out.
 - **Company and time zone.** Calls carry the user's `lang`, `tz` and companies. A script may narrow the
-  companies, never widen them.
+  companies, never widen them. Odoo stores datetimes in UTC; scripts get `odoo.today()`,
+  `odoo.addDays()`, `odoo.dayRange(from, to)` and `odoo.toLocal()` so that "today" or "this month"
+  means the user's local days, daylight saving time included, without the AI doing the arithmetic.
+- **Fast start.** The spec (one `fields_get` per model) is built when the server starts, kept on disk
+  for the next start, and rebuilt in the background after an hour, so newly installed apps appear
+  without restarting the client. It holds field metadata only, never records.
 - **Hidden list.** Sensitive models and fields (bank accounts, contracts, payslips, private employee
   data by default) are left out of the spec and refused, even when Odoo would allow them.
 - **No secrets in output.** The API key never appears in tool results, errors or the audit log, and
@@ -64,6 +69,8 @@ Any other MCP client that runs stdio servers works the same way (Cursor, VS Code
 | `ODOO_MCP_HIDDEN` | built-in list | JSON file `{ "models": [...], "fields": { "model": [...] } }` replacing the hidden list |
 | `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | Audit file (one line per `execute`, no data, no key); `off` to disable |
 | `ODOO_MCP_LOG_DOMAINS` | off | `1` also logs domains (for debugging) |
+| `ODOO_MCP_SPEC_CACHE` | `~/.odoo-code-mode-mcp/spec-cache` | Folder for the spec kept between restarts; `off` to disable |
+| `ODOO_MCP_SPEC_TTL_MIN` | `60` | Minutes before the spec is rebuilt in the background |
 | `ODOO_MCP_TIMEOUT_MS`, `ODOO_MCP_MEMORY_MB`, `ODOO_MCP_MAX_RPC`, `ODOO_MCP_MAX_OUTPUT_KB`, `ODOO_MCP_DEFAULT_LIMIT`, `ODOO_MCP_MAX_LIMIT`, `ODOO_MCP_MAX_TOTAL_ROWS` | see above | Limits |
 
 The server refuses to start on anything other than Odoo 18.

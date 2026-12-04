@@ -1,11 +1,13 @@
-import { appendFile, mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { createHash } from 'node:crypto';
+import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { Config } from './config.js';
 import { CodeModeError } from './errors.js';
 import { OdooClient } from './odoo-client.js';
 import { newRunStats, type QueryLogEntry, ReadOnlyPolicy } from './policy.js';
 import { runInSandbox } from './sandbox.js';
 import { buildSpec, type Spec, type UserInfo } from './spec.js';
+import { buildTzTable, isValidTimeZone, TIME_PRELUDE, type TzTable } from './timezone.js';
 
 export interface ToolOutput {
   ok: boolean;
@@ -18,8 +20,11 @@ export interface ToolOutput {
   notes?: string[];
 }
 
-/** Helpers available to execute scripts; everything goes through `__host('call', ...)`. */
-export const EXECUTE_PRELUDE = `
+/**
+ * Helpers available to execute scripts. Odoo calls go through `__host('call', ...)`; the
+ * time helpers (G-01) run in the guest with the user's offset table.
+ */
+export const EXECUTE_PRELUDE = `${TIME_PRELUDE}
 const __call = async (model, method, args, kwargs) => JSON.parse(await __host('call', JSON.stringify([model, method, args ?? [], kwargs ?? {}])));
 globalThis.odoo = Object.freeze({
   user: globalThis.__user,
@@ -31,8 +36,10 @@ globalThis.odoo = Object.freeze({
   readGroup: (model, domain, fields, groupby, opts = {}) => __call(model, 'read_group', [], { domain, fields, groupby, ...opts }),
   fieldsGet: (model, opts = {}) => __call(model, 'fields_get', [], opts),
   nameSearch: (model, name = '', opts = {}) => __call(model, 'name_search', [], { name, ...opts }),
+  ...globalThis.__time,
 });
 delete globalThis.__user;
+delete globalThis.__time;
 `;
 
 /**
@@ -42,8 +49,12 @@ delete globalThis.__user;
 export class CodeModeCore {
   private user!: UserInfo;
   private version = '';
+  private tz!: TzTable;
   private spec: Spec | null = null;
-  private specLoading: Promise<Spec> | null = null;
+  /** The spec serialised once: every search run receives this string (G-02). */
+  private specJson = '';
+  private specBuiltAt = 0;
+  private specRefresh: Promise<void> | null = null;
   private ready = false;
   readonly client: OdooClient;
 
@@ -67,11 +78,13 @@ export class CodeModeCore {
       id: number;
       name: string;
     }[];
+    const tz = user.tz && isValidTimeZone(user.tz) ? user.tz : 'UTC';
+    this.tz = buildTzTable(tz);
     this.user = {
       id: uid,
       name: user.name,
       lang: user.lang || 'en_US',
-      tz: user.tz || 'UTC',
+      tz,
       companies: companies.map((c) => ({ id: c.id, name: c.name })),
       currentCompanyId: user.company_id[0],
     };
@@ -96,21 +109,99 @@ export class CodeModeCore {
     return this.user;
   }
 
+  /**
+   * G-02: the spec takes one fields_get per model (about 4 s for 170 models), so it is
+   * - kept on disk and reused at the next start, then rebuilt in the background;
+   * - rebuilt in the background once older than specTtlMs, so newly installed apps and new
+   *   access rights show up without restarting the client. The old spec answers meanwhile.
+   * Odoo still checks every execute call with the user's own rights, so a stale spec can
+   * show a model the user has lost, never give access to it.
+   */
   async getSpec(): Promise<Spec> {
-    if (this.spec) return this.spec;
-    this.specLoading ??= buildSpec(this.client, this.config.hidden, this.user, this.version).then((s) => (this.spec = s));
+    if (!this.spec) {
+      const cached = await this.readSpecCache();
+      if (cached) {
+        this.setSpec(cached.spec, cached.builtAt);
+        this.refreshSpecInBackground();
+      } else {
+        await this.refreshSpec();
+      }
+    } else if (Date.now() - this.specBuiltAt > this.config.specTtlMs) {
+      this.refreshSpecInBackground();
+    }
+    return this.spec!;
+  }
+
+  /** Starts building the spec now, so the first question does not wait for it. */
+  warmUp(): void {
+    if (this.ready && !this.spec) void this.getSpec().catch(() => undefined);
+  }
+
+  /** Rebuilds the spec (and re-reads the user's time zone and companies). */
+  refreshSpec(): Promise<void> {
+    this.specRefresh ??= (async () => {
+      try {
+        if (this.spec) await this.init();
+        const spec = await buildSpec(this.client, this.config.hidden, this.user, this.version);
+        this.setSpec(spec, Date.now());
+        await this.writeSpecCache(spec);
+      } finally {
+        this.specRefresh = null;
+      }
+    })();
+    return this.specRefresh;
+  }
+
+  private refreshSpecInBackground(): void {
+    this.refreshSpec().catch(() => undefined); // keep serving the current spec
+  }
+
+  private setSpec(spec: Spec, builtAt: number): void {
+    // The cached spec may come from before a time zone or company change: use the live user.
+    this.spec = { ...spec, odoo: { ...spec.odoo, version: this.version, user: this.user } };
+    this.specJson = JSON.stringify(this.spec);
+    this.specBuiltAt = builtAt;
+  }
+
+  /** One file per Odoo, database, login and hidden list; it holds field metadata, no records. */
+  private specCacheFile(): string | null {
+    if (!this.config.specCacheDir) return null;
+    const id = createHash('sha256')
+      .update(JSON.stringify([this.config.url, this.config.db, this.config.login, this.config.hidden]))
+      .digest('hex')
+      .slice(0, 32);
+    return join(this.config.specCacheDir, `${id}.json`);
+  }
+
+  private async readSpecCache(): Promise<{ spec: Spec; builtAt: number } | null> {
+    const file = this.specCacheFile();
+    if (!file) return null;
     try {
-      return await this.specLoading;
-    } finally {
-      this.specLoading = null;
+      const data = JSON.parse(await readFile(file, 'utf8')) as { builtAt: number; version: string; spec: Spec };
+      if (data.version !== this.version || !Array.isArray(data.spec?.models)) return null;
+      return { spec: data.spec, builtAt: data.builtAt };
+    } catch {
+      return null; // missing or damaged: build a new one
+    }
+  }
+
+  private async writeSpecCache(spec: Spec): Promise<void> {
+    const file = this.specCacheFile();
+    if (!file) return;
+    try {
+      await mkdir(dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify({ builtAt: Date.now(), version: this.version, spec }), 'utf8');
+      await rename(tmp, file);
+    } catch {
+      // the cache is only a speed-up
     }
   }
 
   /** Tool `search` (BR-01): run JS against the spec, no access to Odoo. */
   async search(code: string): Promise<ToolOutput> {
-    let spec: Spec;
     try {
-      spec = await this.prepare();
+      await this.prepare();
     } catch (err) {
       return this.failure(err);
     }
@@ -118,7 +209,7 @@ export class CodeModeCore {
       timeoutMs: this.config.limits.timeoutMs,
       memoryBytes: this.config.limits.searchMemoryBytes,
       maxOutputBytes: this.config.limits.maxOutputBytes,
-      globals: { spec },
+      globalsJson: { spec: this.specJson },
     });
     if (!run.ok) return this.redact({ ok: false, error: run.error, logs: run.logs });
     return this.redact({ ok: true, result: JSON.parse(run.value!), logs: run.logs.length ? run.logs : undefined, truncated: run.truncated || undefined });
@@ -138,7 +229,10 @@ export class CodeModeCore {
       timeoutMs: this.config.limits.timeoutMs,
       memoryBytes: this.config.limits.memoryBytes,
       maxOutputBytes: this.config.limits.maxOutputBytes,
-      globals: { __user: { id: this.user.id, name: this.user.name, lang: this.user.lang, tz: this.user.tz, companies: this.user.companies } },
+      globals: {
+        __user: { id: this.user.id, name: this.user.name, lang: this.user.lang, tz: this.user.tz, companies: this.user.companies },
+        __tz: this.tz,
+      },
       prelude: EXECUTE_PRELUDE,
       host: async (name, args) => {
         if (name !== 'call') throw new CodeModeError('TypeError', `Unknown host function ${name}`);

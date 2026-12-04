@@ -148,4 +148,41 @@ d('Odoo 18 integration', () => {
     const truth = ((await direct('accountant', 'sale.order', 'search_read', [[]], { fields: ['date_order'], limit: 1, order: 'id desc' })) as { date_order: string }[])[0].date_order;
     expect(out.result).toBe(truth);
   });
+
+  it('G-01: odoo.dayRange selects the same orders as local-day bounds computed by hand', async () => {
+    const core = await coreFor('accountant');
+    const out = await core.execute(`
+      const today = odoo.today();
+      const r = odoo.dayRange(today.slice(0, 8) + '01', today);
+      const n = await odoo.searchCount('sale.order', [['date_order', '>=', r.start], ['date_order', '<', r.end]]);
+      const last = (await odoo.searchRead('sale.order', [], { fields: ['date_order'], limit: 1, order: 'id desc' }))[0].date_order;
+      return { today, r, n, last, lastLocal: odoo.toLocal(last) };`);
+    expect(out.ok).toBe(true);
+    const res = out.result as { today: string; r: { start: string; end: string }; n: number; last: string; lastLocal: string };
+    // Asia/Ho_Chi_Minh is UTC+7 all year: local midnight is 17:00 UTC the day before.
+    const vn = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+    const [y, m, d] = res.today.split('-').map(Number);
+    const start = vn(Date.UTC(y, m - 1, 1) - 7 * 3_600_000);
+    const end = vn(Date.UTC(y, m - 1, d + 1) - 7 * 3_600_000);
+    expect(res.r).toEqual({ start, end });
+    const truth = await direct('accountant', 'sale.order', 'search_count', [[['date_order', '>=', start], ['date_order', '<', end]]]);
+    expect(res.n).toBe(truth);
+    expect(res.lastLocal).toBe(vn(Date.parse(`${res.last.replace(' ', 'T')}Z`) + 7 * 3_600_000));
+  });
+
+  it('G-02: a restart answers from the spec kept on disk', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ocm-spec-it-'));
+    const first = await coreFor('accountant', { specCacheDir: dir });
+    let t = Date.now();
+    await first.search('return spec.models.length');
+    const coldMs = Date.now() - t;
+    const second = await coreFor('accountant', { specCacheDir: dir });
+    t = Date.now();
+    const out = await second.search('return spec.models.length');
+    const warmMs = Date.now() - t;
+    expect(out.ok).toBe(true);
+    expect(warmMs).toBeLessThan(coldMs);
+    await second.refreshSpec();
+    console.log(`spec: first build ${coldMs} ms, from disk ${warmMs} ms`);
+  });
 });

@@ -35,12 +35,17 @@ API (all return promises):
   odoo.fieldsGet(model, { allfields, attributes })
   odoo.call(model, method, args, kwargs)   // any of: search, search_read, search_count, read, read_group, fields_get, name_search, default_get
   odoo.user   // { id, name, lang, tz, companies }
+  Time helpers (synchronous, in odoo.user.tz):
+  odoo.today()                    // local date "YYYY-MM-DD"
+  odoo.addDays(date, n)           // ("2026-12-01", -7) -> "2026-11-24"
+  odoo.dayRange(from, to = from)  // local days -> { start, end } in UTC, for datetime fields: [[f, '>=', r.start], [f, '<', r.end]]
+  odoo.toLocal(utc), odoo.toUtc(local)   // "YYYY-MM-DD HH:MM:SS"
   console.log(...)   // returned in logs
 
 Rules:
 - Without a limit, a call returns at most 80 rows; the maximum is 500 per call and 5,000 per run, and 100 Odoo calls per run, 30 s. When the result says truncated: true, totals are incomplete: use readGroup or searchCount instead.
 - context accepts only allowed_company_ids (a subset of odoo.user.companies) and active_test.
-- Datetimes are UTC strings; convert with odoo.user.tz before comparing with local dates. Many2one values are [id, name].
+- Datetime fields are UTC strings. To filter by local days ("today", "this month", "older than 7 days") use odoo.today, odoo.addDays and odoo.dayRange; to show a datetime use odoo.toLocal. Never add or subtract hours yourself. Date fields (type date) need no conversion. Many2one values are [id, name].
 - Errors from Odoo (AccessError, UserError, ValidationError) are thrown as exceptions with that name.
 
 When you give the user numbers, always add a short "How it was computed" line in their language: model, filters in plain words, and whether anything was truncated. The result includes \`queries\` (every call made) so you can describe it accurately.`;
@@ -65,6 +70,7 @@ async function main(): Promise<void> {
     if (e.name !== 'ConnectionError') process.exit(1);
     process.stderr.write('odoo-code-mode-mcp: will retry when a tool is called\n');
   }
+  core.warmUp(); // G-02: load or build the spec now rather than on the first question
 
   const server = new McpServer(
     { name: 'odoo-code-mode', version: '0.1.0' },

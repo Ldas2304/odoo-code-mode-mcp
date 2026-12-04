@@ -18,7 +18,7 @@ export const keys: Keys | null = existsSync(KEYS_FILE) ? JSON.parse(readFileSync
 export function configFor(login: string, overrides: Partial<Config> = {}): Config {
   if (!keys) throw new Error('Run `npm run seed` first');
   const u = keys.users[login];
-  return { url: keys.url, db: keys.db, login: u.login, apiKey: u.key, limits: DEFAULT_LIMITS, hidden: DEFAULT_HIDDEN, logFile: null, logDomains: false, ...overrides };
+  return { url: keys.url, db: keys.db, login: u.login, apiKey: u.key, limits: DEFAULT_LIMITS, hidden: DEFAULT_HIDDEN, logFile: null, logDomains: false, specCacheDir: null, specTtlMs: 3_600_000, ...overrides };
 }
 
 export async function coreFor(login: string, overrides: Partial<Config> = {}): Promise<CodeModeCore> {

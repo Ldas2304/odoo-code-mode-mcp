@@ -14,6 +14,8 @@ export interface GuestOptions {
   maxOutputBytes: number;
   /** JSON-serialisable values exposed as read-only globals. */
   globals?: Record<string, unknown>;
+  /** Same as globals, already serialised (a large value serialised once and reused). */
+  globalsJson?: Record<string, string>;
   /** JS evaluated before the user code (defines helper APIs on top of `__host`). */
   prelude?: string;
   /** Host functions reachable from the sandbox as `__host(name, ...args)` returning a promise. */
@@ -92,8 +94,16 @@ export async function runGuest(code: string, opts: GuestOptions): Promise<Sandbo
     vm.setProp(vm.global, 'console', consoleObj);
     consoleObj.dispose();
 
-    for (const [name, value] of Object.entries(opts.globals ?? {})) {
-      const res = vm.evalCode(`globalThis[${JSON.stringify(name)}] = Object.freeze(JSON.parse(${JSON.stringify(JSON.stringify(value))}));`);
+    const globalsJson = [
+      ...Object.entries(opts.globals ?? {}).map(([name, value]) => [name, JSON.stringify(value)]),
+      ...Object.entries(opts.globalsJson ?? {}),
+    ];
+    for (const [name, json] of globalsJson) {
+      // Passed as a string handle and parsed in the guest: no copy of the JSON inside JS source.
+      const str = vm.newString(json);
+      vm.setProp(vm.global, '__json', str);
+      str.dispose();
+      const res = vm.evalCode(`globalThis[${JSON.stringify(name)}] = Object.freeze(JSON.parse(globalThis.__json)); delete globalThis.__json;`);
       if (res.error) {
         const err = vm.dump(res.error);
         res.error.dispose();
