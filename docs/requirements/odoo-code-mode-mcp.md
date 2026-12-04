@@ -167,4 +167,4 @@ Người dùng yêu cầu: "viết cho cả odoo 18 và 20", chọn làm server 
 
 Quyết định Claude đề xuất, chờ người dùng xác nhận khi nghiệm thu:
 - **Q-12** Với Odoo 20, chỉ nhận key chỉ đọc (BR-14). Muốn dùng key thường thì đặt `ODOO_MCP_ALLOW_RW_KEY=1`.
-- **Q-13** Không hỗ trợ Odoo 19. Hướng xây đã sẵn: bản 19 có JSON-2 nhưng `read_group` vẫn theo kiểu cũ. Thêm khi có người cần.
+- **Q-13** Không hỗ trợ Odoo 19 (người dùng xác nhận 04/12/2026: "không hỗ trợ odoo 19 nhé"). Hướng xây đã sẵn: bản 19 có JSON-2 nhưng `read_group` vẫn theo kiểu cũ. Thêm khi có người cần.
