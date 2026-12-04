@@ -59,8 +59,9 @@ Người dùng từ chối lần nghiệm thu đầu và yêu cầu chạy đư�
 
 - **G-01** Mốc ngày khi lọc theo thời điểm (ví dụ "quá 7 ngày") do AI tự quy đổi múi giờ. Ở câu D-2, AI dùng mốc UTC và có nói rõ điều đó. Kết quả không đổi vì mốc cách các đơn hơn 1 ngày. Server đã đưa múi giờ và ghi chú UTC vào spec. Server không tự đổi được, vì không biết ý định của câu hỏi.
 - **G-02** Mỗi lần `search` bơm toàn bộ spec (khoảng 650 KB, 140–170 model với dữ liệu demo) vào sandbox, mất khoảng 0,2 giây. Database thật có nhiều app hơn thì spec sẽ lớn hơn. Giới hạn bộ nhớ của `search` (256 MB) chỉnh được bằng `ODOO_MCP_SEARCH_MEMORY_MB`.
-- **G-03** Chưa kiểm trên Cursor và VS Code. Claude Desktop đã kiểm (xem mục dưới).
+- ~~G-03 Chưa kiểm trên Cursor và VS Code.~~ Đóng ngày 04/12/2026: người dùng cho biết nhân sự chỉ dùng Claude Desktop, Claude Code và có thể cả Claude web. Desktop và Claude Code đã kiểm. Claude web không chạy được server stdio trên máy người dùng, nên cần bản HTTP (Q-04, để sau).
 
 ## Chữ ký
 
-Chờ người dùng nghiệm thu: Chấp nhận / Chấp nhận kèm các khoảng trống trên / Từ chối, cần sửa trước.
+- Lần 1 (03/12/2026): **Từ chối**. Người dùng yêu cầu chạy được trên Claude Desktop. Việc này đã làm xong (xem mục Claude Desktop).
+- Lần 2 (04/12/2026): **Chấp nhận kèm khoảng trống G-01 và G-02**. G-03 đã đóng.
