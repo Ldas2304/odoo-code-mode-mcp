@@ -216,12 +216,12 @@ describe('errors, transparency and secrets (BR-03, BR-07, BR-08, BR-11)', () => 
 });
 
 describe('startup (BR-03, BR-04)', () => {
-  it('AC-11: refuses Odoo 17', async () => {
+  it.each([17, 19])('AC-11: refuses Odoo %i', async (major) => {
     const fake = new FakeOdoo();
-    fake.version = [17, 0, 0, 'final', 0, ''];
+    fake.version = [major, 0, 0, 'final', 0, ''];
     const config = testConfig();
     const core = new CodeModeCore(config, new OdooClient(config.url, config.db, config.login, config.apiKey, fake.fetch));
-    await expect(core.init()).rejects.toThrow('needs Odoo 18; http://odoo.test runs Odoo 17.0');
+    await expect(core.init()).rejects.toThrow(`needs Odoo 18 or 20; http://odoo.test runs Odoo ${major}.0`);
   });
 
   it('a wrong API key fails without echoing the key', async () => {

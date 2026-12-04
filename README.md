@@ -2,9 +2,9 @@
 
 # Odoo Code Mode MCP
 
-**Ask your Odoo 18 questions in plain language. Get numbers you can check.**
+**Ask your Odoo 18 and 20 questions in plain language. Get numbers you can check.**
 
-[![Odoo 18](https://img.shields.io/badge/Odoo-18.0-714B67)](https://www.odoo.com)
+[![Odoo 18 | 20](https://img.shields.io/badge/Odoo-18.0%20%7C%2020.0-714B67)](https://www.odoo.com)
 [![MCP](https://img.shields.io/badge/MCP-stdio-black)](https://modelcontextprotocol.io)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -14,7 +14,7 @@
 
 </div>
 
-This is a **read-only** [Model Context Protocol](https://modelcontextprotocol.io) server. It lets Claude, or any other MCP client, answer questions about an Odoo 18 database with the access rights of the person asking:
+This is a **read-only** [Model Context Protocol](https://modelcontextprotocol.io) server. It lets Claude, or any other MCP client, answer questions about an Odoo 18 or Odoo 20 database with the access rights of the person asking:
 
 > *"Which customers have overdue invoices but still ordered this month?"*
 >
@@ -36,7 +36,8 @@ A single `execute` call can combine sales, invoices and stock in one script. Raw
 
 Key features:
 
-- **Read-only by construction.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` ever reach Odoo. Any other method is refused before a request is sent.
+- **Read-only by construction.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` ever reach Odoo. Any other method is refused before a request is sent. On Odoo 20 the server also requires a read-only API key, so Odoo itself refuses any write.
+- **One API for Odoo 18 and 20.** Scripts are written the same way for both. The server talks JSON-RPC to Odoo 18 and the newer JSON-2 API to Odoo 20, and maps Odoo 20's changed `read_group` back to the Odoo 18 shape.
 - **The user's own rights.** Every call runs with the user's API key, so access rights and record rules apply exactly as in the web client. The server never uses `sudo`.
 - **Numbers you can check.** Every result lists the queries that produced it, and the AI is told to add a "How it was computed" line.
 - **A hidden list on top of Odoo rights.** By default, bank accounts, contracts, payslips and private employee data stay hidden, even when Odoo would allow them. You can add your own entries, such as cost prices or margins.
@@ -54,7 +55,7 @@ sequenceDiagram
     participant C as Claude (MCP client)
     participant S as Odoo Code Mode MCP
     participant Q as QuickJS sandbox
-    participant O as Odoo 18
+    participant O as Odoo 18 or 20
 
     U->>C: "Overdue customers who still ordered this month?"
     C->>S: search(code)
@@ -64,7 +65,7 @@ sequenceDiagram
     S->>Q: run code
     Q->>S: odoo.readGroup(...)
     S->>S: read-only policy, hidden list, limits
-    S->>O: JSON-RPC with the user's API key
+    S->>O: JSON-RPC (18) or JSON-2 (20), user's API key
     O-->>Q: rows (they stay in the sandbox)
     Q-->>C: small answer + list of queries
     C-->>U: answer + "How it was computed"
@@ -92,8 +93,10 @@ return groups.map(g => ({ customer: g.partner_id[1], orders: g.partner_id_count,
 ### Prerequisites
 
 - [Node.js](https://nodejs.org) 20 or later.
-- An Odoo **18** database you can reach over HTTP(S). The server refuses to start on other versions.
-- An Odoo API key. In Odoo, open **Preferences → Account Security → New API Key**.
+- An Odoo **18** or **20** database you can reach over HTTP(S). The server refuses to start on other versions.
+- An Odoo API key. In Odoo, open **Preferences → Account Security**:
+  - Odoo 20: click **Create Read-only API Key**. The key starts with `ro_`. The server refuses keys that can write.
+  - Odoo 18: click **New API Key**. Odoo 18 has no read-only keys, so read-only is enforced by the server.
 
 ```bash
 git clone https://github.com/Ldas2304/odoo-code-mode-mcp.git
@@ -146,6 +149,7 @@ All settings are environment variables.
 | `ODOO_MCP_DEFAULT_LIMIT` / `ODOO_MCP_MAX_LIMIT` | `80` / `500` | Rows per call when no limit is given / at most |
 | `ODOO_MCP_MAX_TOTAL_ROWS` | `5000` | Rows per script |
 | `ODOO_MCP_MAX_OUTPUT_KB` | `50` | Maximum size of the returned answer |
+| `ODOO_MCP_ALLOW_RW_KEY` | off | Odoo 20 only: `1` accepts an API key that can also write. Prefer a read-only key. |
 
 ### Hiding more data
 
@@ -167,7 +171,7 @@ A hidden field is refused everywhere it could leak:
 - `read_group` aggregates and groupings;
 - sort orders.
 
-[`hidden.example.json`](hidden.example.json) covers cost prices and margins. Add `"replaceDefaults": true` only if you really mean to drop the built-in list. If the file is malformed, the server stops and names the problem.
+[`hidden.example.json`](hidden.example.json) covers cost prices, stock valuation and margins on both versions. Add `"replaceDefaults": true` only if you really mean to drop the built-in list. If the file is malformed, the server stops and names the problem.
 
 > [!TIP]
 > Odoo's own access rights remain the main protection: the assistant never shows a user anything they could not open in the web client. Use the hidden list for data that a role may see in Odoo but that should not reach an AI.
@@ -175,19 +179,24 @@ A hidden field is refused everywhere it could leak:
 ## Development
 
 ```bash
-npm test                                             # unit tests against a fake Odoo
-docker compose -f test/odoo/docker-compose.yml up -d
-npm run seed                                         # Odoo 18 + demo data + one user per role
-npm run test:it                                      # integration tests against real Odoo 18
+npm test               # unit tests against a fake Odoo (both protocols)
+npm run seed           # Odoo 18 in Docker + demo data + one user per role
+npm run seed:20        # the same for Odoo 20
+npm run test:it        # integration tests against every seeded Odoo
 ```
 
-The test Odoo listens on `http://127.0.0.1:8169` and keeps its data in a Docker volume. `npm run seed` writes the test users' API keys to `test/odoo/.keys.json`, which git ignores. To connect Claude Desktop to the test Odoo, run `npm run desktop -- --from-seed accountant`.
+| Test Odoo | URL | Keys (ignored by git) | Claude Desktop |
+|---|---|---|---|
+| 18 | `http://127.0.0.1:8169` | `test/odoo/.keys.json` | `npm run desktop -- --from-seed accountant` |
+| 20 | `http://127.0.0.1:8170` | `test/odoo20/.keys.json` | `npm run desktop -- --from-seed accountant --odoo 20` |
+
+Both keep their data in a Docker volume, and `npm run seed` can be run again safely. The same integration tests run on each seeded version; a version without keys is skipped.
 
 | Path | Contents |
 |---|---|
-| `src/` | `server.ts` (MCP tools), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts`, `odoo-client.ts` |
+| `src/` | `server.ts` (MCP tools), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `dialect.ts` (Odoo 20 mapping), `odoo-client.ts` (JSON-RPC and JSON-2), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts` |
 | `docs/requirements/` | Business rules, acceptance scenarios, screen mockup and acceptance report |
-| `docs/context-brief.md` | The Odoo 18 behaviour the code relies on, cited from source |
+| `docs/context-brief.md` | The Odoo 18 and 20 behaviour the code relies on, cited from source |
 
 > [!NOTE]
 > The server talks over stdio, with one process per user on their own machine. An HTTP transport, for a shared server and for Claude on the web, is planned. `src/core.ts` does not depend on the transport.

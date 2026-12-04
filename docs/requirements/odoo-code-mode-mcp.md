@@ -1,7 +1,7 @@
 # Odoo Code Mode MCP — Yêu cầu
 
 Trạng thái: **đã ký duyệt ngày 03/12/2026** (người dùng: "oke nhé, làm tất cho tôi", chấp nhận mọi phương án đề xuất còn mở)
-Phiên bản Odoo: **18.0**. Dự án độc lập, không cần module riêng nào trong Odoo. Dữ liệu demo: dữ liệu demo có sẵn của các app chuẩn (Bán hàng, Kế toán, Kho, Mua hàng).
+Phiên bản Odoo: **18.0**, và **20.0** từ ngày 04/12/2026 (mục 11). Dự án độc lập, không cần module riêng nào trong Odoo. Dữ liệu demo: dữ liệu demo có sẵn của các app chuẩn (Bán hàng, Kế toán, Kho, Mua hàng).
 Màn hình: `odoo-code-mode-mcp-mockup.html` (sinh từ `odoo-code-mode-mcp-mockup.json`, ký cùng tài liệu này).
 
 ## 1. Bối cảnh
@@ -21,14 +21,14 @@ Bằng chứng đã kiểm ngày 03/12/2026:
 | Người dùng | Hỏi AI bằng ngôn ngữ thường và kiểm cách tính | Dùng API key Odoo của chính mình |
 | AI client | Gọi `search` / `execute` | Claude Code, Cursor, VS Code, Claude Desktop |
 | Quản trị | Cài server, cấp quyền Odoo, cấu hình danh sách ẩn (nếu dùng) | Có thể là chính người dùng |
-| Odoo 18 | Kiểm quyền như khi dùng giao diện web | Không dùng sudo |
+| Odoo 18 / 20 | Kiểm quyền như khi dùng giao diện web | Không dùng sudo |
 
 ## 3. Phạm vi
 
 Trong phạm vi:
 - MCP server viết bằng TypeScript trên Node 24, chạy qua stdio trên máy người dùng (Q-01, Q-04).
 - Tool `search`: AI viết JS để lọc spec của Odoo (model, trường, giá trị lựa chọn, quan hệ).
-- Tool `execute`: JS chạy trong sandbox QuickJS WASM (Q-02), chỉ được gọi các method đọc qua JSON-RPC `/jsonrpc`.
+- Tool `execute`: JS chạy trong sandbox QuickJS WASM (Q-02), chỉ được gọi các method đọc: qua JSON-RPC `/jsonrpc` với Odoo 18, qua JSON-2 `/json/2` với Odoo 20 (BR-13).
 - Kết quả nào cũng kèm danh sách các truy vấn đã chạy, để người dùng kiểm cách tính.
 - Bộ câu hỏi mẫu dùng làm demo và kiểm thử.
 
@@ -36,7 +36,7 @@ Ngoài phạm vi (v1):
 - **Mọi thao tác ghi**: tạo, sửa, xóa, xác nhận, duyệt, gửi.
 - Sửa hay phụ thuộc module riêng nào trong Odoo.
 - Transport HTTP và chạy chung cho nhiều người dùng.
-- Odoo 17, 19 và 20.
+- Odoo 17 và 19.
 - Vẽ biểu đồ hay xuất file. AI trả lời bằng văn bản và bảng.
 - Phát hành lên npm. Để sau.
 - Module cài trong Odoo. Có thể thêm sau, ở dạng module không bắt buộc chỉ để trả spec chi tiết hơn.
@@ -45,7 +45,7 @@ Ngoài phạm vi (v1):
 
 ### 4.1 Khởi động
 1. Server đọc biến môi trường `ODOO_URL`, `ODOO_DB`, `ODOO_LOGIN`, `ODOO_API_KEY`.
-2. Server gọi `common.version`. Nếu không phải 18.x thì dừng và báo lý do (BR-04).
+2. Server đọc phiên bản (`GET /json/version`, hoặc `common.version` với Odoo 18). Nếu không phải 18.x hay 20.x thì dừng và báo lý do (BR-04). Với Odoo 20, key đọc-ghi bị từ chối (BR-14).
 3. Server đăng nhập để lấy uid, rồi đọc ngôn ngữ, múi giờ và các công ty được phép của người dùng (BR-09). Sai key thì dừng, nhưng không in key ra.
 
 ### 4.2 Một câu hỏi điển hình
@@ -85,7 +85,7 @@ D-5 là câu không có màn hình sẵn nào trả lời: đây là lý do làm
 
   Vượt giới hạn nào thì dừng script và báo rõ giới hạn đó.
 - **BR-03** Mọi lệnh gọi chạy bằng uid và API key của người dùng, nên Odoo kiểm quyền và record rule như khi dùng giao diện web. Server không dùng sudo. API key không bao giờ xuất hiện trong kết quả tool, nhật ký hay thông báo lỗi.
-- **BR-04** Server chỉ chạy với Odoo 18.x. Phiên bản khác thì không khởi động và báo phiên bản đã đọc được.
+- **BR-04** Server chỉ chạy với Odoo 18.x và 20.x. Phiên bản khác thì không khởi động và báo phiên bản đã đọc được.
 - **BR-05** Chỉ các method trong mục 5 được gửi tới Odoo. Method khác bị chặn ngay trong sandbox, không gửi đi, và lỗi nói rõ method nào bị chặn vì server chỉ đọc.
 - **BR-06** `search_read` / `read_group` không truyền `limit` thì server tự thêm **80**, và không cho quá **500** dòng mỗi lần gọi. Tổng số dòng đọc trong một lần chạy không quá **5.000**. Khi bị cắt, kết quả có cờ `truncated` để AI biết số liệu chưa đủ và phải dùng `read_group` hoặc `search_count`.
 - **BR-07** Kết quả `execute` nào cũng kèm nhật ký truy vấn: với mỗi lần gọi có model, method, domain, các trường, `groupby`, số dòng nhận về và cờ `truncated`. Mô tả của tool dặn AI phải kèm "Cách tính" (model và điều kiện lọc bằng lời) khi đưa ra con số.
@@ -94,10 +94,17 @@ D-5 là câu không có màn hình sẵn nào trả lời: đây là lý do làm
 - **BR-10** Quản trị có thể khai **danh sách ẩn** gồm model hoặc trường, ví dụ `hr.contract.wage` hay `res.partner.bank`. Những thứ trong danh sách không hiện trong spec, và bị chặn khi đọc kể cả khi người dùng có quyền trong Odoo. Mặc định danh sách rỗng (Q-07).
 - **BR-11** Mỗi lần chạy `execute` được ghi thêm một dòng JSON vào nhật ký trên máy, gồm: thời điểm, số lần gọi, model đã đọc, số dòng, thời gian chạy, lỗi nếu có. Nhật ký không chứa API key, domain có giá trị cụ thể, hay dữ liệu đọc được (Q-09).
 - **BR-12** Các câu D-1 đến D-5 ở mục 6 trả lời đúng khi so với màn hình Odoo tương ứng, với cùng người dùng và cùng dữ liệu demo.
+- **BR-13** Script dùng **một API cho cả hai phiên bản**, theo tên tham số và dạng kết quả của Odoo 18. Server tự đổi cho Odoo 20:
+  - gọi qua JSON-2 (`/jsonrpc` của Odoo 20 đã ngừng hỗ trợ và ghi cảnh báo mỗi lần gọi);
+  - `read_group` chạy bằng `formatted_read_group`. Kết quả có cùng các khóa như Odoo 18: giá trị nhóm, tổng theo tên trường hoặc tên đặt, `<nhóm>_count` hoặc `__count`, và `__domain`. Riêng `__range` và các nhóm rỗng của giai đoạn bị gập thì không có;
+  - `name_search`: tham số `args` được đổi thành `domain`.
+
+  Spec ghi phiên bản (`spec.odoo.version`). Danh sách ẩn và các giới hạn áp dụng như nhau ở cả hai phiên bản.
+- **BR-14** Với Odoo 20, server chỉ nhận **API key chỉ đọc**. Key này bắt đầu bằng `ro_` và được tạo bằng nút "Create Read-only API Key". Odoo chạy mọi lệnh của key này trên kết nối database chỉ đọc, nên dù server có lỗi thì cũng không ghi được gì. Key đọc-ghi bị từ chối lúc khởi động, kèm hướng dẫn tạo key chỉ đọc, trừ khi quản trị đặt `ODOO_MCP_ALLOW_RW_KEY=1`. Key tạo theo định dạng cũ (không có `ro_` hay `_oak`) không phân biệt được nên vẫn được nhận. Ngoài ra, server kiểm key có đúng là của `ODOO_LOGIN` không.
 
 ## 8. Kịch bản nghiệm thu
 
-Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration test với Odoo 18 trong Docker có dữ liệu demo, MC là chạy thật trong Claude Code.
+Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration test với Odoo 18 và Odoo 20 trong Docker có dữ liệu demo (cùng bộ test chạy trên cả hai), MC là chạy thật trong Claude Code.
 
 | AC | Vai trò | Given / When / Then | BR | Kiểm bằng |
 |---|---|---|---|---|
@@ -111,10 +118,15 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
 | AC-08 | Người dùng | Script đọc liên tục vượt 5.000 dòng → dừng, báo giới hạn tổng | 06 | UT |
 | AC-09 | Người dùng 2 công ty | Không truyền công ty → thấy dữ liệu cả 2. Chỉ định công ty A → chỉ thấy A. Chỉ định công ty C (ngoài quyền) → lỗi | 09 | IT |
 | AC-10 | Quản trị | Đưa `res.partner.bank` vào danh sách ẩn → spec không có, đọc thì bị chặn | 10 | UT, IT |
-| AC-11 | Quản trị | Trỏ server tới Odoo 17 → không khởi động, báo "cần Odoo 18, đọc được 17.0" | 04 | UT, IT |
+| AC-11 | Quản trị | Trỏ server tới Odoo 17 hoặc 19 → không khởi động, báo "cần Odoo 18 hoặc 20, đọc được 17.0" | 04 | UT |
 | AC-12 | Quản trị | Sau khi chạy hết các AC: tìm chuỗi API key trong kết quả tool, nhật ký và lỗi → không thấy. Nhật ký không có dữ liệu đọc được | 03, 11 | UT, IT |
 | AC-13 | Người dùng | Mọi kết quả `execute` có nhật ký truy vấn với đủ model, method, domain, số dòng | 07 | UT |
 | AC-14 | Người dùng | D-2 (ngày giờ) → số ngày chờ tính theo múi giờ Asia/Ho_Chi_Minh của người dùng, không lệch 7 tiếng | 09, 12 | IT |
+| AC-15 | Kế toán, Odoo 20 | Mọi AC chạy được bằng IT (AC-01..04, 09, 10, 12, 14) chạy lại trên Odoo 20 → cùng kết quả như Odoo 18; Odoo không ghi cảnh báo `/jsonrpc` | 04, 13 | IT |
+| AC-16 | Kế toán, Odoo 20 | `readGroup` kiểu 18 (`fields`, `groupby`, `orderby`, `lazy`, tên đặt, trường không ghi hàm tổng) → cùng khóa kết quả như Odoo 18, số khớp với tổng tính từ từng dòng | 13 | UT, IT |
+| AC-17 | Quản trị, Odoo 20 | Dùng key đọc-ghi → không khởi động, báo cách tạo key chỉ đọc. Dùng key chỉ đọc và ghi thẳng vào Odoo (không qua server) → Odoo từ chối | 14 | UT, IT |
+| AC-18 | Kế toán, Odoo 20 | D-1..D-5 và "hôm qua tạo bao nhiêu đơn" hỏi AI thật → số khớp khi gọi thẳng Odoo 20 | 12, 13 | MC |
+| AC-19 | Quản trị (admin Odoo) | Lương, hợp đồng (`hr.contract` ở 18, `hr.version` ở 20), tài khoản ngân hàng và ngày sinh nhân viên không có trong spec và bị chặn khi đọc, trên cả hai phiên bản | 10 | IT |
 
 ## 9. Quyết định (đã chốt 03/12/2026)
 
@@ -144,3 +156,15 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
   - BR-10: chặn thêm `fields: null/false` và `read_group` dạng `alias:agg(field)`; ẩn trường riêng của nhân viên trên cả `res.users`.
   - Khi script không ghi rõ danh sách trường, server chỉ lấy các trường lưu trong DB, không lấy trường HTML.
 - 04/12/2026: BR-10 (theo đánh giá "dùng thực tế được chưa"). Danh sách ẩn của công ty (`ODOO_MCP_HIDDEN`) giờ được **gộp** với danh sách mặc định. Trước đây file này thay thế hẳn danh sách mặc định, nên dễ vô tình bỏ ẩn tài khoản ngân hàng và hồ sơ nhân viên. Muốn thay thế thì ghi rõ `replaceDefaults: true`. File sai cấu trúc thì server dừng và báo rõ lỗi. Có thêm file mẫu `hidden.example.json` cho giá vốn và biên lợi nhuận.
+- 04/12/2026: **hỗ trợ Odoo 20** (mục 11). Thêm BR-13, BR-14, AC-15..AC-19; sửa BR-04 và AC-11. Trong lúc làm, phát hiện và sửa thêm:
+  - `odoo.read` hỏng trên Odoo 18, vì `ids` phải là tham số vị trí;
+  - danh sách ẩn mặc định thiếu một số trường riêng của nhân viên (giới tính, hôn nhân, con cái, tuổi, mã PIN, giấy tờ), nay đã bổ sung cho cả hai bản;
+  - `hidden.example.json` còn hở giá vốn qua `stock.quant.value`, `product.product.avg_cost/total_value` và `stock.move.price_unit`, nay đã ẩn.
+
+## 11. Hỗ trợ Odoo 20 (04/12/2026)
+
+Người dùng yêu cầu: "viết cho cả odoo 18 và 20", chọn làm server hỗ trợ Odoo 20 trước rồi mới viết tài liệu. Những gì Odoo 20 đổi so với 18 đã được kiểm trong mã nguồn, có dẫn dòng ở `docs/context-brief.md`. Thêm BR-13, BR-14 và AC-15..AC-19. BR-04 nay nhận cả 18.x và 20.x.
+
+Quyết định Claude đề xuất, chờ người dùng xác nhận khi nghiệm thu:
+- **Q-12** Với Odoo 20, chỉ nhận key chỉ đọc (BR-14). Muốn dùng key thường thì đặt `ODOO_MCP_ALLOW_RW_KEY=1`.
+- **Q-13** Không hỗ trợ Odoo 19. Hướng xây đã sẵn: bản 19 có JSON-2 nhưng `read_group` vẫn theo kiểu cũ. Thêm khi có người cần.

@@ -5,14 +5,14 @@ import { z } from 'zod';
 import { loadConfig } from './config.js';
 import { CodeModeCore, type ToolOutput } from './core.js';
 
-const SEARCH_DESCRIPTION = `Explore the Odoo 18 data model the current user can read. Write JavaScript that filters the global \`spec\` and returns what you need; no Odoo call is made.
+const SEARCH_DESCRIPTION = `Explore the Odoo data model (Odoo 18 or 20; see spec.odoo.version) the current user can read. Write JavaScript that filters the global \`spec\` and returns what you need; no Odoo call is made.
 
 Code is the body of an async function (use \`return\`), or an async arrow function.
 
 spec = {
   odoo: { version, user: { id, name, lang, tz, companies: [{id, name}], currentCompanyId }, notes: string[] },
   readMethods: string[],
-  models: [{ model: "sale.order", name: "Sales Order", fields: { <field>: { type, string, relation?, selection?: [[value, label]], store, required?, help? } } }]
+  models: [{ model: "sale.order", name: "Sales Order", fields: { <field>: { type, string, relation?, selection?: [[value, label]], store, required?, help?, aggregator? } } }]
 }
 
 Examples:
@@ -21,13 +21,13 @@ Examples:
 
 Read spec.odoo.notes once: dates are UTC, many2one values are [id, name].`;
 
-const EXECUTE_DESCRIPTION = `Answer a question by reading Odoo 18 with the user's own access rights. Read-only: create, write, unlink and action methods are blocked. Find model and field names with the search tool first.
+const EXECUTE_DESCRIPTION = `Answer a question by reading Odoo (18 or 20, same API) with the user's own access rights. Read-only: create, write, unlink and action methods are blocked. Find model and field names with the search tool first.
 
 Code is the body of an async function (use \`return\`), or an async arrow function. Return a small JSON value (max 50 KB): aggregate in the script rather than returning raw rows.
 
 API (all return promises):
   odoo.searchRead(model, domain, { fields, limit, offset, order, context })
-  odoo.readGroup(model, domain, fields, groupby, { limit, offset, orderby, lazy, context })   // fields like ['amount_total:sum'], groupby like ['partner_id', 'date_order:month']
+  odoo.readGroup(model, domain, fields, groupby, { limit, offset, orderby, lazy, context })   // Odoo 18 style on every version: fields like ['amount_total:sum'], groupby like ['partner_id', 'date_order:month']; each group has the groupby values, the aggregates and <groupby>_count (__count with lazy: false)
   odoo.searchCount(model, domain, { context })
   odoo.search(model, domain, { limit, offset, order, context })
   odoo.read(model, ids, fields)
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
     { name: 'odoo-code-mode', version: '0.1.0' },
     {
       instructions:
-        'Read-only assistant for Odoo 18. Use `search` to find models and fields, then `execute` to compute the answer. Always state how numbers were computed.',
+        'Read-only assistant for Odoo 18 and 20. Use `search` to find models and fields, then `execute` to compute the answer. Always state how numbers were computed.',
     },
   );
   const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };

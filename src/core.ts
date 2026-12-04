@@ -3,7 +3,7 @@ import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises
 import { dirname, join } from 'node:path';
 import type { Config } from './config.js';
 import { CodeModeError } from './errors.js';
-import { OdooClient } from './odoo-client.js';
+import { isReadWriteApiKey, OdooClient, SUPPORTED_MAJORS } from './odoo-client.js';
 import { newRunStats, type QueryLogEntry, ReadOnlyPolicy } from './policy.js';
 import { runInSandbox } from './sandbox.js';
 import { buildSpec, type Spec, type UserInfo } from './spec.js';
@@ -42,6 +42,9 @@ delete globalThis.__user;
 delete globalThis.__time;
 `;
 
+/** Bumped when the spec gains or changes attributes, so older cache files are rebuilt. */
+const SPEC_CACHE_FORMAT = 2;
+
 /**
  * Transport-independent core (Q-04): the MCP stdio server today, an HTTP server later,
  * both call `search` and `execute` here.
@@ -74,16 +77,25 @@ export class CodeModeCore {
 
   private async doInit(): Promise<void> {
     const version = await this.client.version();
-    const major = version.server_version_info?.[0];
-    if (major !== 18) {
-      throw new CodeModeError('VersionError', `This server needs Odoo 18; ${this.config.url} runs Odoo ${version.server_version}.`);
+    const major = this.client.major;
+    if (!(SUPPORTED_MAJORS as readonly number[]).includes(major)) {
+      throw new CodeModeError('VersionError', `This server needs Odoo ${SUPPORTED_MAJORS.join(' or ')}; ${this.config.url} runs Odoo ${version.server_version}.`);
+    }
+    // BR-14: Odoo 20 can enforce read-only itself. A read-only key ("ro_..."; odoo/tools/api_key.py)
+    // gets a read-only database cursor (odoo/http/router.py), so refuse read/write keys.
+    if (major >= 20 && isReadWriteApiKey(this.config.apiKey) && !this.config.allowReadWriteKey) {
+      throw new CodeModeError(
+        'AuthenticationError',
+        'This Odoo 20 API key can also write. Create a read-only key instead (Preferences → Account Security → Create Read-only API Key; it starts with "ro_"), or set ODOO_MCP_ALLOW_RW_KEY=1.',
+      );
     }
     this.version = version.server_version;
     const uid = await this.client.authenticate();
-    const [user] = (await this.client.executeKw('res.users', 'read', [[uid]], {
+    const [user] = (await this.client.call('res.users', 'read', {
+      ids: [uid],
       fields: ['name', 'lang', 'tz', 'company_ids', 'company_id'],
     })) as { name: string; lang: string | false; tz: string | false; company_ids: number[]; company_id: [number, string] }[];
-    const companies = (await this.client.executeKw('res.company', 'read', [user.company_ids], { fields: ['name'] })) as {
+    const companies = (await this.client.call('res.company', 'read', { ids: user.company_ids, fields: ['name'] })) as {
       id: number;
       name: string;
     }[];
@@ -188,8 +200,8 @@ export class CodeModeCore {
     const file = this.specCacheFile();
     if (!file) return null;
     try {
-      const data = JSON.parse(await readFile(file, 'utf8')) as { builtAt: number; version: string; spec: Spec };
-      if (data.version !== this.version || !Array.isArray(data.spec?.models)) return null;
+      const data = JSON.parse(await readFile(file, 'utf8')) as { format?: number; builtAt: number; version: string; spec: Spec };
+      if (data.format !== SPEC_CACHE_FORMAT || data.version !== this.version || !Array.isArray(data.spec?.models)) return null;
       return { spec: data.spec, builtAt: data.builtAt };
     } catch {
       return null; // missing or damaged: build a new one
@@ -202,7 +214,7 @@ export class CodeModeCore {
     try {
       await mkdir(dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify({ builtAt: Date.now(), version: this.version, spec }), 'utf8');
+      await writeFile(tmp, JSON.stringify({ format: SPEC_CACHE_FORMAT, builtAt: Date.now(), version: this.version, spec }), 'utf8');
       await rename(tmp, file);
     } catch {
       // the cache is only a speed-up

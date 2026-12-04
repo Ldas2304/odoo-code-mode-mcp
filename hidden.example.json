@@ -1,11 +1,13 @@
 {
-  "_comment": "Example for ODOO_MCP_HIDDEN. These entries are ADDED to the built-in list (bank accounts, contracts, payslips, private employee data). Keep only what your company wants hidden from the assistant; field names checked against Odoo 18 source. Set \"replaceDefaults\": true only to replace the built-in list entirely.",
+  "_comment": "Example for ODOO_MCP_HIDDEN: hides cost prices, margins and stock valuation. These entries are ADDED to the built-in list (bank accounts, contracts and salaries, payslips, private employee data). Field names checked against Odoo 18 and Odoo 20; a name your database does not have is ignored. Keep only what your company wants hidden from the assistant. Set \"replaceDefaults\": true only to replace the built-in list entirely.",
   "models": [
     "stock.valuation.layer"
   ],
   "fields": {
     "product.template": ["standard_price"],
-    "product.product": ["standard_price"],
+    "product.product": ["standard_price", "avg_cost", "total_value", "value_svl"],
+    "stock.quant": ["value"],
+    "stock.move": ["price_unit", "value", "value_manual", "remaining_value", "value_justification", "value_computed_justification"],
     "sale.order": ["margin", "margin_percent"],
     "sale.order.line": ["purchase_price", "margin", "margin_percent"]
   }
