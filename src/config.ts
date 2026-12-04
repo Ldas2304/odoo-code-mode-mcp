@@ -42,17 +42,21 @@ export interface Config {
  * installed are simply absent. The administrator replaces this list with
  * ODOO_MCP_HIDDEN (a JSON file with the same shape).
  */
+const PRIVATE_EMPLOYEE_FIELDS = [
+  'bank_account_id', 'identification_id', 'ssnid', 'passport_id', 'permit_no', 'visa_no',
+  'private_street', 'private_street2', 'private_city', 'private_zip', 'private_state_id',
+  'private_country_id', 'private_phone', 'private_email', 'birthday', 'place_of_birth',
+  'emergency_contact', 'emergency_phone', 'spouse_complete_name', 'spouse_birthdate',
+  'contract_id', 'contract_ids',
+];
+
 export const DEFAULT_HIDDEN: HiddenList = {
   models: ['res.partner.bank', 'hr.contract', 'hr.payslip', 'hr.payslip.line', 'res.users.apikeys'],
   fields: {
     'res.partner': ['bank_ids'],
-    'hr.employee': [
-      'bank_account_id', 'identification_id', 'ssnid', 'passport_id', 'permit_no', 'visa_no',
-      'private_street', 'private_street2', 'private_city', 'private_zip', 'private_state_id',
-      'private_country_id', 'private_phone', 'private_email', 'birthday', 'place_of_birth',
-      'emergency_contact', 'emergency_phone', 'spouse_complete_name', 'spouse_birthdate',
-      'contract_id', 'contract_ids',
-    ],
+    'hr.employee': PRIVATE_EMPLOYEE_FIELDS,
+    // hr adds related copies of the private fields on res.users (hr/models/res_users.py)
+    'res.users': PRIVATE_EMPLOYEE_FIELDS,
   },
 };
 

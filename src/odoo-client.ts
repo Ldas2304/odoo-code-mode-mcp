@@ -30,7 +30,7 @@ export class OdooClient {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  private async rpc(service: string, method: string, args: unknown[]): Promise<unknown> {
+  private async rpc(service: string, method: string, args: unknown[], signal?: AbortSignal): Promise<unknown> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.url}/jsonrpc`, {
@@ -42,14 +42,22 @@ export class OdooClient {
           id: ++this.seq,
           params: { service, method, args },
         }),
+        signal,
       });
     } catch (err) {
+      if (signal?.aborted) throw new CodeModeError('LimitError', 'Run stopped');
       throw new CodeModeError('ConnectionError', `Cannot reach Odoo at ${this.url}: ${(err as Error).message}`);
     }
     if (!response.ok) {
       throw new CodeModeError('ConnectionError', `Odoo answered HTTP ${response.status} at ${this.url}/jsonrpc`);
     }
-    const body = (await response.json()) as { result?: unknown; error?: JsonRpcError };
+    let body: { result?: unknown; error?: JsonRpcError };
+    try {
+      body = (await response.json()) as typeof body;
+    } catch {
+      // e.g. a proxy maintenance page served with HTTP 200
+      throw new CodeModeError('ConnectionError', `Odoo at ${this.url}/jsonrpc did not answer with JSON`);
+    }
     if (body.error) throw toCodeModeError(body.error);
     return body.result;
   }
@@ -74,8 +82,8 @@ export class OdooClient {
   }
 
   /** `object.execute_kw` (odoo/service/model.py:81). */
-  async executeKw(model: string, method: string, args: unknown[], kwargs: Record<string, unknown> = {}): Promise<unknown> {
-    return this.rpc('object', 'execute_kw', [this.db, this.userId, this.apiKey, model, method, args, kwargs]);
+  async executeKw(model: string, method: string, args: unknown[], kwargs: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
+    return this.rpc('object', 'execute_kw', [this.db, this.userId, this.apiKey, model, method, args, kwargs], signal);
   }
 }
 

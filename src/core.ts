@@ -56,14 +56,23 @@ export class CodeModeCore {
   private specBuiltAt = 0;
   private specRefresh: Promise<void> | null = null;
   private ready = false;
+  private initializing: Promise<void> | null = null;
+  private initAt = 0;
   readonly client: OdooClient;
 
   constructor(private readonly config: Config, client?: OdooClient) {
     this.client = client ?? new OdooClient(config.url, config.db, config.login, config.apiKey);
   }
 
-  /** BR-04 version gate, then login and user context (BR-09). */
-  async init(): Promise<void> {
+  /** BR-04 version gate, then login and user context (BR-09). Concurrent calls share one run. */
+  init(): Promise<void> {
+    this.initializing ??= this.doInit().finally(() => {
+      this.initializing = null;
+    });
+    return this.initializing;
+  }
+
+  private async doInit(): Promise<void> {
     const version = await this.client.version();
     const major = version.server_version_info?.[0];
     if (major !== 18) {
@@ -89,6 +98,7 @@ export class CodeModeCore {
       currentCompanyId: user.company_id[0],
     };
     this.ready = true;
+    this.initAt = Date.now();
   }
 
   /**
@@ -141,7 +151,8 @@ export class CodeModeCore {
   refreshSpec(): Promise<void> {
     this.specRefresh ??= (async () => {
       try {
-        if (this.spec) await this.init();
+        // Re-read time zone and companies, unless that was just done (start-up).
+        if (Date.now() - this.initAt > 60_000) await this.init();
         const spec = await buildSpec(this.client, this.config.hidden, this.user, this.version);
         this.setSpec(spec, Date.now());
         await this.writeSpecCache(spec);
@@ -223,14 +234,24 @@ export class CodeModeCore {
     } catch (err) {
       return this.failure(err);
     }
-    const policy = new ReadOnlyPolicy(this.client, this.user, spec.models, this.config.hidden, this.config.limits);
+    const abort = new AbortController();
+    const policy = new ReadOnlyPolicy(this.client, this.user, spec.models, this.config.hidden, this.config.limits, abort.signal, () =>
+      this.refreshSpecInBackground(),
+    );
     const stats = newRunStats();
     const run = await runInSandbox(code, {
       timeoutMs: this.config.limits.timeoutMs,
       memoryBytes: this.config.limits.memoryBytes,
       maxOutputBytes: this.config.limits.maxOutputBytes,
       globals: {
-        __user: { id: this.user.id, name: this.user.name, lang: this.user.lang, tz: this.user.tz, companies: this.user.companies },
+        __user: {
+          id: this.user.id,
+          name: this.user.name,
+          lang: this.user.lang,
+          tz: this.user.tz,
+          companies: this.user.companies,
+          currentCompanyId: this.user.currentCompanyId,
+        },
         __tz: this.tz,
       },
       prelude: EXECUTE_PRELUDE,
@@ -240,6 +261,7 @@ export class CodeModeCore {
         return policy.call(stats, model, method, callArgs, kwargs);
       },
     });
+    abort.abort(); // drop Odoo requests the script left running (timeout, unawaited calls)
     // A run-wide limit (BR-02 calls, BR-06 rows) fails the run even if the script caught the error.
     if (stats.aborted) {
       run.ok = false;
@@ -257,7 +279,12 @@ export class CodeModeCore {
     });
     const notes: string[] = [];
     if (truncated) {
-      notes.push('Some results were cut by a row limit (truncated: true). Totals computed from them are incomplete: use read_group or search_count, or narrow the domain.');
+      notes.push(
+        'A call returned as many rows as its limit (truncated: true), so more rows may exist. Fine for a top-N; for totals use read_group or search_count, or page with offset.',
+      );
+    }
+    if (run.ok && run.value === 'null' && !/return|=>/.test(code)) {
+      notes.push('The script returned nothing: add a return statement.');
     }
     if (!run.ok) {
       return this.redact({ ok: false, error: run.error, logs: run.logs, queries: stats.queries, notes: notes.length ? notes : undefined });

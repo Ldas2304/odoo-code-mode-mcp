@@ -40,6 +40,8 @@ export class FakeOdoo {
       name: { type: 'char', string: 'Order Reference', store: true },
       partner_id: { type: 'many2one', string: 'Customer', relation: 'res.partner', store: true },
       amount_total: { type: 'monetary', string: 'Total', store: true },
+      note: { type: 'html', string: 'Terms', store: true },
+      is_late: { type: 'boolean', string: 'Late', store: false },
       state: { type: 'selection', string: 'Status', store: true, selection: [['draft', 'Quotation'], ['sale', 'Sales Order']] },
     },
     'res.partner.bank': {
@@ -50,8 +52,15 @@ export class FakeOdoo {
   /** Each call answers after this many ms (to test timeouts while waiting on Odoo). */
   delayMs = 0;
 
+  /** Abort signals of every request, to check that runs drop their pending calls. */
+  signals: (AbortSignal | undefined)[] = [];
+  /** When set, answers with this text instead of JSON-RPC (a proxy page). */
+  rawAnswer: string | null = null;
+
   fetch: typeof fetch = async (_url, init) => {
+    if (this.rawAnswer !== null) return new Response(this.rawAnswer, { status: 200, headers: { 'content-type': 'text/html' } });
     const body = JSON.parse(String(init?.body));
+    this.signals.push(init?.signal ?? undefined);
     const { service, method, args } = body.params;
     const call: FakeCall = { service, method };
     this.calls.push(call);
@@ -94,6 +103,9 @@ export class FakeOdoo {
     }
     if (modelMethod === 'fields_get') return this.fields[model];
     if (modelMethod === 'write' || modelMethod === 'unlink') return true;
+    if (JSON.stringify(kwargs?.domain ?? []).includes('"boom"')) {
+      throw Object.assign(new Error('Boom from Odoo'), { name: 'UserError' });
+    }
     const rows = this.tables[model] ?? [];
     const limit = (kwargs.limit as number) || rows.length;
     const pick = (r: Row) => {

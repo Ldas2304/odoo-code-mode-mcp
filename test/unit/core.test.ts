@@ -11,7 +11,7 @@ describe('search (BR-01, BR-10)', () => {
     const { core } = await makeCore();
     const out = await core.search(`return spec.models.filter(m => m.model === 'sale.order').map(m => ({ model: m.model, fields: Object.keys(m.fields), state: m.fields.state.selection }))`);
     expect(out.ok).toBe(true);
-    expect(out.result).toEqual([{ model: 'sale.order', fields: ['id', 'name', 'partner_id', 'amount_total', 'state'], state: [['draft', 'Quotation'], ['sale', 'Sales Order']] }]);
+    expect(out.result).toEqual([{ model: 'sale.order', fields: ['id', 'name', 'partner_id', 'amount_total', 'note', 'is_late', 'state'], state: [['draft', 'Quotation'], ['sale', 'Sales Order']] }]);
   });
 
   it('AC-10: hidden models and fields are not in the spec', async () => {
@@ -35,6 +35,7 @@ describe('execute: read-only (BR-05)', () => {
     [`return odoo.call('sale.order', 'action_confirm', [[1]])`, 'action_confirm'],
     [`return odoo.call('sale.order', '_compute_amounts', [[1]])`, '_compute_amounts'],
     [`return odoo.call('sale.order', 'create', [{}])`, 'create'],
+    [`return odoo.call('stock.lot', 'default_get', [['name']])`, 'default_get'],
   ])('AC-05: %s is blocked before reaching Odoo', async (code, method) => {
     const { core, fake } = await makeCore();
     const out = await core.execute(code);
@@ -140,6 +141,8 @@ describe('execute: hidden list (BR-10)', () => {
     [`return await odoo.searchRead('res.partner', [['parent_id.bank_ids', '!=', false]], { fields: ['name'] })`],
     [`return await odoo.readGroup('res.partner', [], ['name'], ['bank_ids'])`],
     [`return await odoo.searchRead('res.partner', [], { fields: ['name'], order: 'bank_ids desc' })`],
+    [`return await odoo.readGroup('res.partner', [], ['name:count(bank_ids)'], ['id'])`],
+    [`return await odoo.call('res.partner', 'read_group', [[], [' name:max(bank_ids)'], ['id']])`],
   ])('AC-10: %s is refused before reaching Odoo', async (code) => {
     const { core, fake } = await makeCore();
     const out = await core.execute(code);
@@ -175,7 +178,7 @@ describe('execute: context (BR-09)', () => {
 describe('errors, transparency and secrets (BR-03, BR-07, BR-08, BR-11)', () => {
   it('Odoo errors keep their type and lose the traceback', async () => {
     const { core } = await makeCore();
-    const out = await core.execute(`return await odoo.call('sale.order', 'default_get', [['name']])`);
+    const out = await core.execute(`return await odoo.searchCount('sale.order', [['name', '=', 'boom']])`);
     expect(out.ok).toBe(false);
     expect(out.error?.name).toBe('UserError');
     expect(JSON.stringify(out)).not.toContain('Traceback');
@@ -198,7 +201,7 @@ describe('errors, transparency and secrets (BR-03, BR-07, BR-08, BR-11)', () => 
     const { core } = await makeCore(new FakeOdoo(), { logFile });
     const outputs = [
       await core.execute(`return await odoo.searchRead('sale.order', [['name', '=', 'S00001']], { fields: ['name', 'amount_total'] })`),
-      await core.execute(`return await odoo.call('sale.order', 'default_get', [['name']])`),
+      await core.execute(`return await odoo.searchCount('sale.order', [['name', '=', 'boom']])`),
       await core.execute(`return '${API_KEY}'`),
       await core.search(`return 1`),
     ];

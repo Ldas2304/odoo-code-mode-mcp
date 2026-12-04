@@ -33,8 +33,8 @@ API (all return promises):
   odoo.read(model, ids, fields)
   odoo.nameSearch(model, name, { args, operator, limit })
   odoo.fieldsGet(model, { allfields, attributes })
-  odoo.call(model, method, args, kwargs)   // any of: search, search_read, search_count, read, read_group, fields_get, name_search, default_get
-  odoo.user   // { id, name, lang, tz, companies }
+  odoo.call(model, method, args, kwargs)   // any of: search, search_read, search_count, read, read_group, fields_get, name_search
+  odoo.user   // { id, name, lang, tz, companies, currentCompanyId }
   Time helpers (synchronous, in odoo.user.tz):
   odoo.today()                    // local date "YYYY-MM-DD"
   odoo.addDays(date, n)           // ("2026-12-01", -7) -> "2026-11-24"
@@ -46,13 +46,14 @@ Rules:
 - Without a limit, a call returns at most 80 rows; the maximum is 500 per call and 5,000 per run, and 100 Odoo calls per run, 30 s. When the result says truncated: true, totals are incomplete: use readGroup or searchCount instead.
 - context accepts only allowed_company_ids (a subset of odoo.user.companies) and active_test.
 - Datetime fields are UTC strings. To filter by local days ("today", "this month", "older than 7 days") use odoo.today, odoo.addDays and odoo.dayRange; to show a datetime use odoo.toLocal. Never add or subtract hours yourself. Date fields (type date) need no conversion. Many2one values are [id, name].
+- With several companies, amounts may be in different currencies: group or filter by company_id / currency_id rather than adding them up blindly.
 - Errors from Odoo (AccessError, UserError, ValidationError) are thrown as exceptions with that name.
 
 When you give the user numbers, always add a short "How it was computed" line in their language: model, filters in plain words, and whether anything was truncated. The result includes \`queries\` (every call made) so you can describe it accurately.`;
 
 function asToolResult(out: ToolOutput) {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify(out, null, 1) }],
+    content: [{ type: 'text' as const, text: JSON.stringify(out) }],
     isError: !out.ok,
   };
 }

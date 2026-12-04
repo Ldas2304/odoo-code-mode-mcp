@@ -2,7 +2,7 @@
 
 Ngày chạy: 03/12/2026. Môi trường: Odoo 18.0 (image `odoo:18.0`) trong Docker. Database `ocm_demo` có dữ liệu demo của Bán hàng, Mua hàng, Kế toán và Kho. Mỗi vai trò có một user và một API key riêng: nhân viên bán hàng chỉ thấy đơn của mình, kế toán, nhân viên kho, và người dùng 2 công ty. Database `ocm_mla` có cài module `multi_level_approval` (Q-11). Tên và số liệu đều là dữ liệu demo hư cấu.
 
-Cột "Kiểm bằng": UT là `npm test` (Odoo giả, 48 test). IT là `npm run test:it` (Odoo 18 thật, 14 test). MC là AI thật (Claude Sonnet qua `claude -p`) chỉ được dùng 2 tool của server, chạy bản build `dist/`.
+Cột "Kiểm bằng": UT là `npm test` (Odoo giả, 69 test). IT là `npm run test:it` (Odoo 18 thật, 14 test). MC là AI thật (Claude Sonnet qua `claude -p`) chỉ được dùng 2 tool của server, chạy bản build `dist/`.
 
 ## Kết quả
 
@@ -65,6 +65,33 @@ Người dùng từ chối lần nghiệm thu đầu và yêu cầu chạy đư�
   - Spec được chuyển thành chuỗi một lần rồi dùng lại. Mỗi lần `search` mất khoảng 0,1 giây; với spec gấp 5 lần (3,6 MB) mất 0,2 giây.
   - Spec cũ chỉ có thể hiện một model mà user đã mất quyền; Odoo vẫn từ chối khi đọc model đó.
 - ~~G-03 Chưa kiểm trên Cursor và VS Code.~~ Đóng ngày 04/12/2026: người dùng cho biết nhân sự chỉ dùng Claude Desktop, Claude Code và có thể cả Claude web. Desktop và Claude Code đã kiểm. Claude web không chạy được server stdio trên máy người dùng, nên cần bản HTTP (Q-04, để sau).
+
+## Rà soát chéo Claude và Gemini (04/12/2026)
+
+Người dùng yêu cầu cho Gemini rà độc lập rồi đối chiếu. Gemini nhận một bản xuất bằng `git archive`, không có file key. Mỗi điểm đều được kiểm trên code hoặc trên Odoo thật trước khi sửa.
+
+| # | Ai tìm | Vấn đề | Kiểm | Xử lý |
+|---|---|---|---|---|
+| R-01 | Claude | `read_group` với `'name:max(email)'` đọc được trường ẩn, vì policy chỉ kiểm phần alias (models.py:95, 2874–2881) | Odoo thật: lộ email từng đối tác | Đã sửa: kiểm trường trong ngoặc |
+| R-02 | Gemini | `fields: null` hoặc `false` khiến Odoo trả mọi trường, kể cả trường ẩn | Odoo thật: lộ email | Đã sửa: coi như không truyền; danh sách không phải tên trường thì từ chối |
+| R-03 | Gemini | `default_get` có thể ghi: lấy số từ bộ đếm | Odoo thật: `stock.lot` cho ra 0000001 rồi 0000002 | Đã sửa: bỏ khỏi danh sách được phép |
+| R-04 | Gemini | `hr` sao các trường riêng của nhân viên sang `res.users` | Source `hr/models/res_users.py:114-127` | Đã sửa: ẩn cả trên `res.users` |
+| R-05 | Gemini | Script có hàm phụ `async function` rồi tới câu lệnh khác thì báo lỗi cú pháp | UT | Đã sửa |
+| R-06 | Gemini | Giờ `10:70` không bị báo lỗi; bảng múi giờ chỉ có từ năm 2000 | UT | Đã sửa: kiểm đủ giờ, phút, giây; bảng từ năm 1970 |
+| R-07 | Gemini | Hết giờ thì request Odoo vẫn chạy tiếp | UT | Đã sửa: hủy request khi script dừng |
+| R-08 | Gemini | Proxy trả trang HTML thì server thoát luôn | UT | Đã sửa: coi là mất kết nối, thử lại sau |
+| R-09 | Claude, Gemini | Khởi động có cache thì đăng nhập 2 lần; các lần gọi đầu đồng thời đăng nhập song song | UT | Đã sửa |
+| R-10 | Gemini | Kết quả có thụt dòng, và danh sách trường do server tự điền ghi vào `queries` (hơn 100 tên) | Đọc code | Đã sửa: JSON gọn; `queries` ghi `(stored fields)` |
+| R-11 | Gemini | Không truyền `fields` thì kéo cả trường tính toán và trường HTML | Đọc code | Đã sửa: chỉ lấy trường lưu trong DB, không lấy HTML |
+| R-12 | Gemini | `odoo.user` thiếu công ty hiện tại; nhiều công ty thì có thể cộng lẫn tiền tệ | Đọc code | Đã sửa: thêm `currentCompanyId`; mô tả tool dặn nhóm theo công ty hoặc tiền tệ |
+| R-13 | Gemini | Ghi chú `truncated` không nhắc dùng `offset`; quên `return` thì nhận `null` mà không có gợi ý | UT | Đã sửa |
+| R-14 | Gemini | Vừa được cấp quyền app mới thì spec chưa có model mới | UT | Đã sửa: gặp model lạ thì làm mới spec ngầm |
+| — | Gemini | `order: 'partner_id.bank_ids'` lọt qua policy | Odoo thật: Odoo tự báo `Invalid field` | Không cần sửa |
+| — | Gemini | `limit` do script tự đặt cũng bật cờ `truncated` | Đọc code | Giữ nguyên, vì cờ này chặn việc cộng tổng trên danh sách bị cắt; chỉ sửa câu ghi chú cho rõ |
+| — | Gemini | Mô tả tool lặp lại một số quy tắc | Đọc code | Chưa làm, lợi ích nhỏ |
+| — | Gemini | `console.log` một object rất lớn | Đọc code | Chưa làm: đã có giới hạn bộ nhớ và thời gian |
+
+Kết quả: 69 UT và 14 IT đạt. Ba lỗ hổng R-01..R-03 được thử lại trên Odoo thật và đều bị chặn. Cách dùng hợp lệ `total:sum(amount_total)` vẫn chạy.
 
 ## Chữ ký
 

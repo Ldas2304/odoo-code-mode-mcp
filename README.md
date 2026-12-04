@@ -15,7 +15,7 @@ one call. Raw rows stay in the sandbox and only the answer reaches the conversat
 ## Guarantees
 
 - **Read-only.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get`,
-  `name_search` and `default_get` reach Odoo. Everything else is blocked before any request is sent.
+  and `name_search` reach Odoo (`default_get` is blocked: some defaults consume a sequence number). Everything else is blocked before any request is sent.
 - **The user's own rights.** Every call runs with the user's API key, so ACLs and record rules apply
   as in the web client. The server never uses sudo.
 - **Transparent numbers.** Every `execute` result lists the queries it ran (model, method, domain,

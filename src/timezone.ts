@@ -56,7 +56,7 @@ export function isValidTimeZone(tz: string): boolean {
  * Offsets of `tz` from `fromYear` to `toYear` (UTC years). Scans day by day and finds each
  * change to the minute. Outside the range the first and last offsets apply.
  */
-export function buildTzTable(tz: string, fromYear = 2000, toYear = new Date().getUTCFullYear() + 5): TzTable {
+export function buildTzTable(tz: string, fromYear = 1970, toYear = new Date().getUTCFullYear() + 5): TzTable {
   const key = `${tz}|${fromYear}|${toYear}`;
   const cached = tables.get(key);
   if (cached) return cached;
@@ -100,7 +100,8 @@ const __fmt = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 const __parse = (s, fn) => {
   const m = /^(\\d{4})-(\\d{2})-(\\d{2})(?:[ T](\\d{2}):(\\d{2})(?::(\\d{2}))?)?$/.exec(typeof s === 'string' ? s.trim() : '');
   const ms = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : NaN;
-  if (!m || __fmt(ms).slice(0, 10) !== m[1] + '-' + m[2] + '-' + m[3]) {
+  const back = m ? m[1] + '-' + m[2] + '-' + m[3] + ' ' + (m[4] || '00') + ':' + (m[5] || '00') + ':' + (m[6] || '00') : '';
+  if (!m || __fmt(ms) !== back) {
     throw new TypeError(fn + ': expected "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS", got ' + JSON.stringify(s));
   }
   return ms;
@@ -125,9 +126,10 @@ globalThis.__time = Object.freeze({
   today: () => { const n = Date.now(); return __fmt(n + __off(n) * 60000).slice(0, 10); },
   addDays: __addDays,
   dayRange: (from, to = from) => {
-    const a = String(from).slice(0, 10), b = String(to).slice(0, 10);
-    __parse(a, 'odoo.dayRange');
-    __parse(b, 'odoo.dayRange');
+    // A date, or a datetime whose date part is used.
+    __parse(from, 'odoo.dayRange');
+    __parse(to, 'odoo.dayRange');
+    const a = from.trim().slice(0, 10), b = to.trim().slice(0, 10);
     const start = __toUtc(a), end = __toUtc(__addDays(b, 1));
     if (end <= start) throw new RangeError('odoo.dayRange: "to" is before "from"');
     return { start, end };

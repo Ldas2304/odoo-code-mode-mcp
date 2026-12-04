@@ -15,7 +15,8 @@ Nguồn: image `odoo:18.0` (`odoo/release.py:15` → `version_info = (18, 0, 0, 
 | method | `fields_get` | `models.py:3763` | `@api.model`; bỏ trường user không được xem (`is_accessible`) | thuộc tính trường cho spec | 01, 10 |
 | method | `search_read` | `models.py:6136` | `limit=None` = không giới hạn | server tự thêm limit | 06 |
 | method | `read_group` | `models.py:2819` | `@api.model @api.readonly`, `limit=None` | server tự thêm limit | 06 |
-| method | `search_count`, `name_search`, `default_get` | `models.py:1731`, `:1885`, `:1639` | đọc | cho phép | 05 |
+| method | `search_count`, `name_search` | `models.py:1731`, `:1885` | đọc | cho phép | 05 |
+| method | `default_get` | `models.py:1639`; `stock/models/stock_lot.py:42` | giá trị mặc định có thể gọi `ir.sequence.next_by_code` (ghi) | **chặn** (04/12/2026) | 05 |
 | company | `allowed_company_ids` | `api.py:715-720`, `:745-750` | công ty ngoài quyền → `AccessError("Access to unauthorized or invalid companies.")` | server chặn trước, Odoo chặn lần nữa | 09 |
 | error | `serialize_exception` | `http.py:432-442` | trả `name`, `message`, **`debug` (traceback)**, `arguments`, `context` | chỉ giữ loại lỗi rút gọn và `message`, bỏ `debug` | 08 |
 

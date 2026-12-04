@@ -12,10 +12,15 @@ const SIGNATURES: Record<string, string[]> = {
   read_group: ['domain', 'fields', 'groupby', 'offset', 'limit', 'orderby', 'lazy'],
   fields_get: ['allfields', 'attributes'],
   name_search: ['name', 'args', 'operator', 'limit'],
-  default_get: ['fields_list'],
 };
+/** Field types left out when the script does not list fields: large or slow to compute. */
+const NOT_BY_DEFAULT = new Set(['binary', 'html']);
 const LIMITED = new Set(['search', 'search_read', 'read_group', 'name_search']);
 const ALLOWED_CONTEXT_KEYS = new Set(['allowed_company_ids', 'active_test']);
+
+function isEmptyFieldList(v: unknown): boolean {
+  return v === undefined || v === null || v === false || (Array.isArray(v) && v.length === 0);
+}
 
 export interface QueryLogEntry {
   model: string;
@@ -55,6 +60,10 @@ export class ReadOnlyPolicy {
     models: ModelSpec[],
     private readonly hidden: HiddenList,
     private readonly limits: Limits,
+    /** Aborted when the run ends, so Odoo requests still in flight are dropped. */
+    private readonly signal?: AbortSignal,
+    /** Called when a model is missing from the spec: it may be newer than the spec. */
+    private readonly onUnknownModel?: () => void,
   ) {
     this.models = new Map(models.map((m) => [m.model, m]));
   }
@@ -68,6 +77,7 @@ export class ReadOnlyPolicy {
     if (isHiddenModel(this.hidden, model)) throw hiddenError(`Model ${model}`);
     const spec = this.models.get(model);
     if (!spec) {
+      this.onUnknownModel?.();
       throw new CodeModeError('AccessError', `Model ${model} does not exist or you are not allowed to read it. Use the search tool to find model names.`);
     }
     if (!Array.isArray(args)) throw new CodeModeError('TypeError', 'args must be an array');
@@ -84,13 +94,14 @@ export class ReadOnlyPolicy {
     const params = this.normalize(method, args, kwargs as Record<string, unknown>);
     const { context, ...callKwargs } = params;
     callKwargs.context = this.context(context);
-    this.checkHidden(spec, method, callKwargs);
+    const defaultFields = this.checkHidden(spec, method, callKwargs);
     const { limit, capped } = this.applyLimit(method, callKwargs);
 
     const entry: QueryLogEntry = { model, method, ms: 0 };
     if (callKwargs.domain !== undefined) entry.domain = callKwargs.domain;
     if (callKwargs.args !== undefined) entry.domain = callKwargs.args;
-    if (callKwargs.fields !== undefined) entry.fields = callKwargs.fields;
+    // Token saving: the filled-in list can be 100+ names; say what it is instead.
+    if (callKwargs.fields !== undefined) entry.fields = defaultFields ? '(stored fields)' : callKwargs.fields;
     if (callKwargs.groupby !== undefined) entry.groupby = callKwargs.groupby;
     if (limit !== undefined) entry.limit = limit;
     stats.queries.push(entry);
@@ -98,7 +109,8 @@ export class ReadOnlyPolicy {
     const started = Date.now();
     let result: unknown;
     try {
-      result = await this.client.executeKw(model, method, [], callKwargs);
+      if (this.signal?.aborted) throw new LimitError('Run stopped');
+      result = await this.client.executeKw(model, method, [], callKwargs, this.signal);
     } catch (err) {
       entry.ms = Date.now() - started;
       entry.error = `${(err as Error).name}: ${(err as Error).message}`;
@@ -146,8 +158,17 @@ export class ReadOnlyPolicy {
     if (['search', 'search_read', 'search_count', 'read_group'].includes(method) && out.domain === undefined) {
       out.domain = [];
     }
+    const isNameList = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+    for (const key of ['fields', 'allfields']) {
+      if (!isEmptyFieldList(out[key]) && !isNameList(out[key])) {
+        throw new CodeModeError('TypeError', `${method}: ${key} must be a list of field names`);
+      }
+    }
+    if (out.groupby !== undefined && typeof out.groupby !== 'string' && !isNameList(out.groupby)) {
+      throw new CodeModeError('TypeError', `${method}: groupby must be a field name or a list of them`);
+    }
     if (method === 'read_group') {
-      if (out.fields === undefined) out.fields = [];
+      if (isEmptyFieldList(out.fields)) out.fields = [];
       if (out.groupby === undefined) throw new CodeModeError('TypeError', 'read_group needs groupby');
     }
     return out;
@@ -198,15 +219,22 @@ export class ReadOnlyPolicy {
     return { limit: requested, capped: true };
   }
 
-  /** BR-10: refuse hidden fields anywhere they could leak (fields, groupby, order, domain). */
-  private checkHidden(spec: ModelSpec, method: string, kw: Record<string, unknown>): void {
+  /**
+   * BR-10: refuse hidden fields anywhere they could leak (fields, groupby, order, domain).
+   * Returns true when the field list was filled in by the server.
+   */
+  private checkHidden(spec: ModelSpec, method: string, kw: Record<string, unknown>): boolean {
     const model = spec.model;
     const fieldNames = (value: unknown): string[] =>
       Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : typeof value === 'string' ? [value] : [];
     const base = (name: string) => name.split(':')[0].split('.')[0].trim();
 
-    for (const key of ['fields', 'allfields', 'fields_list']) {
-      for (const name of fieldNames(kw[key])) this.assertVisibleField(model, base(name));
+    for (const name of fieldNames(kw.allfields)) this.assertVisibleField(model, base(name));
+    for (const name of fieldNames(kw.fields)) {
+      // read_group also accepts "alias:agg(field)" (odoo/models.py regex_field_agg): the
+      // aggregated field is the one inside the parentheses, the alias is free text.
+      const agg = method === 'read_group' ? /^(\w+):(\w+)\((\w+)\)/.exec(name.trim()) : null;
+      this.assertVisibleField(model, agg ? agg[3] : base(name));
     }
     for (const name of fieldNames(kw.groupby)) this.assertVisibleField(model, base(name));
     for (const key of ['order', 'orderby']) {
@@ -220,13 +248,15 @@ export class ReadOnlyPolicy {
     if (kw.domain !== undefined) this.checkDomain(model, kw.domain);
     if (method === 'name_search' && kw.args !== undefined) this.checkDomain(model, kw.args);
 
-    // Without an explicit field list Odoo returns every field, hidden ones included:
-    // send the visible, non-binary fields instead.
-    if ((method === 'search_read' || method === 'read') && (kw.fields === undefined || (Array.isArray(kw.fields) && kw.fields.length === 0))) {
+    // Without an explicit field list (undefined, null, false or []) Odoo returns every field,
+    // hidden ones included: send the visible stored fields instead.
+    if ((method === 'search_read' || method === 'read') && isEmptyFieldList(kw.fields)) {
       kw.fields = Object.entries(spec.fields)
-        .filter(([, f]) => f.type !== 'binary')
+        .filter(([, f]) => f.store && !NOT_BY_DEFAULT.has(f.type))
         .map(([name]) => name);
+      return true;
     }
+    return false;
   }
 
   /**

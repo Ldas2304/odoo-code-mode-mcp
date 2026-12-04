@@ -13,7 +13,7 @@ export class CodeModeError extends Error {
 export const readOnlyError = (model: string, method: string) =>
   new CodeModeError(
     'ReadOnlyError',
-    `${model}.${method} is blocked: this server is read-only. Allowed: search, search_read, search_count, read, read_group, fields_get, name_search, default_get.`,
+    `${model}.${method} is blocked: this server is read-only. Allowed: search, search_read, search_count, read, read_group, fields_get, name_search.`,
   );
 
 /** A model or field on the hidden list (BR-10). */

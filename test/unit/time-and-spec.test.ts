@@ -6,9 +6,11 @@ import { buildTzTable, offsetMinutes } from '../../src/timezone.js';
 import { FakeOdoo, makeCore } from './fake-odoo.js';
 
 describe('time zone table (G-01)', () => {
-  it('Asia/Ho_Chi_Minh is UTC+7 with no change', () => {
+  it('Asia/Ho_Chi_Minh is UTC+7 since 1975 (UTC+8 before)', () => {
     expect(offsetMinutes('Asia/Ho_Chi_Minh', Date.UTC(2026, 11, 3))).toBe(420);
-    expect(buildTzTable('Asia/Ho_Chi_Minh').transitions).toHaveLength(1);
+    const t = buildTzTable('Asia/Ho_Chi_Minh').transitions;
+    expect(t.map(([, off]) => off)).toEqual([480, 420]);
+    expect(new Date(t[1][0]).getUTCFullYear()).toBe(1975);
   });
 
   it('finds daylight saving changes to the minute', () => {

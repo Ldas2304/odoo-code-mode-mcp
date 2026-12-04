@@ -33,7 +33,7 @@ export interface Spec {
 }
 
 export const READ_METHODS = [
-  'search', 'search_read', 'search_count', 'read', 'read_group', 'fields_get', 'name_search', 'default_get',
+  'search', 'search_read', 'search_count', 'read', 'read_group', 'fields_get', 'name_search',
 ] as const;
 
 const FIELD_ATTRIBUTES = ['type', 'string', 'relation', 'selection', 'store', 'required', 'help'];
@@ -78,6 +78,9 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   await Promise.all(workers);
   return results;
 }
+
+// default_get is not here: it evaluates field defaults, and some consume a sequence number
+// (stock.lot name: stock/models/stock_lot.py:42), which is a write.
 
 /**
  * Builds the spec from the models the user can read (BR-01):

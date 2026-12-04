@@ -3,6 +3,7 @@
  * runtime syntax (enums, parameter properties): under vitest Node loads it directly with
  * type stripping. It imports nothing from the project.
  */
+import { Script } from 'node:vm';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { newQuickJSWASMModule, type QuickJSDeferredPromise, type QuickJSHandle } from 'quickjs-emscripten';
 
@@ -35,11 +36,21 @@ export interface SandboxResult {
 const MAX_STACK = 1024 * 1024;
 const MAX_LOG_LINES = 200;
 
-/** Turns the tool input into a call expression: an async arrow/function, or a function body. */
+/**
+ * Turns the tool input into a call expression. A lone async arrow or function is called;
+ * anything else (including a helper `async function f() {}` followed by statements) is
+ * the body of an async function. node:vm only compiles the text here, it runs nothing.
+ */
 export function wrapCode(code: string): string {
   const trimmed = code.trim().replace(/;+\s*$/, '');
   if (/^async\s*(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(trimmed) || /^async\s+function\b/.test(trimmed)) {
-    return `(${trimmed})()`;
+    const call = `(${trimmed})()`;
+    try {
+      new Script(call);
+      return call;
+    } catch {
+      // not a single function expression: treat it as a body
+    }
   }
   return `(async () => {\n${code}\n})()`;
 }

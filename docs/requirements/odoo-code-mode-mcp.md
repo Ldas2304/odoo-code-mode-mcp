@@ -59,7 +59,7 @@ Ngoài phạm vi (v1):
 
 | Nhóm | Method | Quy tắc |
 |---|---|---|
-| Được phép | `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get`, `name_search`, `default_get` | BR-05 |
+| Được phép | `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get`, `name_search` (`default_get` bị bỏ ngày 04/12/2026, xem mục 10) | BR-05 |
 | Bị chặn | mọi method khác, kể cả `create`, `write`, `unlink`, `action_*`, `button_*` và method bắt đầu bằng `_` | BR-05 |
 
 ## 6. Bộ câu hỏi mẫu (demo và kiểm thử)
@@ -138,3 +138,8 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
 - 03/12/2026: ký duyệt. Q-02 chọn QuickJS; Q-07..Q-11 theo đề xuất.
 - 03/12/2026 (sau khi kiểm source): BR-01 lấy danh sách model bằng `ir.model.get_available_models()`. Ý nghĩa không đổi.
 - 03/12/2026: nghiệm thu, xem `odoo-code-mode-mcp-acceptance.md`. AC-02 chạy với user chỉ có quyền Kho, vì user Bán hàng trong Odoo 18 vẫn đọc được hóa đơn.
+- 04/12/2026: sửa G-01 (thêm hàm giờ địa phương) và G-02 (spec lưu đĩa và làm mới ngầm).
+- 04/12/2026: rà soát chéo Claude và Gemini, chi tiết ở biên bản nghiệm thu.
+  - BR-05: bỏ `default_get`, vì một số giá trị mặc định lấy số từ bộ đếm, tức là có ghi.
+  - BR-10: chặn thêm `fields: null/false` và `read_group` dạng `alias:agg(field)`; ẩn trường riêng của nhân viên trên cả `res.users`.
+  - Khi script không ghi rõ danh sách trường, server chỉ lấy các trường lưu trong DB, không lấy trường HTML.
