@@ -66,7 +66,7 @@ Any other MCP client that runs stdio servers works the same way (Cursor, VS Code
 | Variable | Default | Meaning |
 |---|---|---|
 | `ODOO_URL`, `ODOO_DB`, `ODOO_LOGIN`, `ODOO_API_KEY` | required | Connection; use an API key, not a password |
-| `ODOO_MCP_HIDDEN` | built-in list | JSON file `{ "models": [...], "fields": { "model": [...] } }` replacing the hidden list |
+| `ODOO_MCP_HIDDEN` | built-in list | JSON file `{ "models": [...], "fields": { "model": [...] } }` **added** to the built-in hidden list (`"replaceDefaults": true` to replace it). See `hidden.example.json` (cost prices and margins). A malformed file stops the server with a clear message |
 | `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | Audit file (one line per `execute`, no data, no key); `off` to disable |
 | `ODOO_MCP_LOG_DOMAINS` | off | `1` also logs domains (for debugging) |
 | `ODOO_MCP_SPEC_CACHE` | `~/.odoo-code-mode-mcp/spec-cache` | Folder for the spec kept between restarts; `off` to disable |

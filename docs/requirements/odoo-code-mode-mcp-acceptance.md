@@ -2,7 +2,7 @@
 
 Ngày chạy: 03/12/2026. Môi trường: Odoo 18.0 (image `odoo:18.0`) trong Docker. Database `ocm_demo` có dữ liệu demo của Bán hàng, Mua hàng, Kế toán và Kho. Mỗi vai trò có một user và một API key riêng: nhân viên bán hàng chỉ thấy đơn của mình, kế toán, nhân viên kho, và người dùng 2 công ty. Database `ocm_mla` có cài module `multi_level_approval` (Q-11). Tên và số liệu đều là dữ liệu demo hư cấu.
 
-Cột "Kiểm bằng": UT là `npm test` (Odoo giả, 69 test). IT là `npm run test:it` (Odoo 18 thật, 14 test). MC là AI thật (Claude Sonnet qua `claude -p`) chỉ được dùng 2 tool của server, chạy bản build `dist/`.
+Cột "Kiểm bằng": UT là `npm test` (Odoo giả, 80 test). IT là `npm run test:it` (Odoo 18 thật, 14 test). MC là AI thật (Claude Sonnet qua `claude -p`) chỉ được dùng 2 tool của server, chạy bản build `dist/`.
 
 ## Kết quả
 
@@ -90,8 +90,10 @@ Người dùng yêu cầu cho Gemini rà độc lập rồi đối chiếu. Gemi
 | — | Gemini | `limit` do script tự đặt cũng bật cờ `truncated` | Đọc code | Giữ nguyên, vì cờ này chặn việc cộng tổng trên danh sách bị cắt; chỉ sửa câu ghi chú cho rõ |
 | — | Gemini | Mô tả tool lặp lại một số quy tắc | Đọc code | Chưa làm, lợi ích nhỏ |
 | — | Gemini | `console.log` một object rất lớn | Đọc code | Chưa làm: đã có giới hạn bộ nhớ và thời gian |
+| R-15 | Gemini (đánh giá "dùng thực tế được chưa") | `ODOO_MCP_HIDDEN` thay thế hẳn danh sách mặc định: admin thêm "giá vốn" là mất luôn phần ẩn tài khoản ngân hàng và hồ sơ nhân viên | Đọc code `config.ts` | Đã sửa: gộp với mặc định; `replaceDefaults` để thay thế; kiểm cấu trúc file; có file mẫu. Odoo thật: với file mẫu, giá vốn bị chặn ở cả 3 đường đọc, `bank_ids` vẫn bị ẩn, giá bán vẫn đọc được |
+| R-16 | Claude | Worker sandbox nhận cả cờ dòng lệnh của tiến trình cha, `node --input-type` làm mọi script lỗi | Chạy thử | Đã sửa: `execArgv: []` |
 
-Kết quả: 69 UT và 14 IT đạt. Ba lỗ hổng R-01..R-03 được thử lại trên Odoo thật và đều bị chặn. Cách dùng hợp lệ `total:sum(amount_total)` vẫn chạy.
+Kết quả (sau R-16): 80 UT và 14 IT đạt. Ba lỗ hổng R-01..R-03 được thử lại trên Odoo thật và đều bị chặn. Cách dùng hợp lệ `total:sum(amount_total)` vẫn chạy.
 
 ## Chữ ký
 

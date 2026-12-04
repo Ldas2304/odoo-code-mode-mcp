@@ -143,3 +143,4 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
   - BR-05: bỏ `default_get`, vì một số giá trị mặc định lấy số từ bộ đếm, tức là có ghi.
   - BR-10: chặn thêm `fields: null/false` và `read_group` dạng `alias:agg(field)`; ẩn trường riêng của nhân viên trên cả `res.users`.
   - Khi script không ghi rõ danh sách trường, server chỉ lấy các trường lưu trong DB, không lấy trường HTML.
+- 04/12/2026: BR-10 (theo đánh giá "dùng thực tế được chưa"). Danh sách ẩn của công ty (`ODOO_MCP_HIDDEN`) giờ được **gộp** với danh sách mặc định. Trước đây file này thay thế hẳn danh sách mặc định, nên dễ vô tình bỏ ẩn tài khoản ngân hàng và hồ sơ nhân viên. Muốn thay thế thì ghi rõ `replaceDefaults: true`. File sai cấu trúc thì server dừng và báo rõ lỗi. Có thêm file mẫu `hidden.example.json` cho giá vốn và biên lợi nhuận.

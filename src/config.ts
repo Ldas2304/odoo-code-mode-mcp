@@ -39,8 +39,8 @@ export interface Config {
 
 /**
  * Sensitive data hidden by default (Q-07). Odoo 18 names; models that are not
- * installed are simply absent. The administrator replaces this list with
- * ODOO_MCP_HIDDEN (a JSON file with the same shape).
+ * installed are simply absent. The administrator adds to it with ODOO_MCP_HIDDEN
+ * (see loadHidden).
  */
 const PRIVATE_EMPLOYEE_FIELDS = [
   'bank_account_id', 'identification_id', 'ssnid', 'passport_id', 'permit_no', 'visa_no',
@@ -87,10 +87,40 @@ function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number 
   return value;
 }
 
+/**
+ * ODOO_MCP_HIDDEN: a JSON file `{ "models": [...], "fields": { "<model>": [...] } }`. It is
+ * ADDED to the built-in list, so a company list for, say, cost prices does not silently
+ * re-open bank accounts and private employee data. `"replaceDefaults": true` replaces the
+ * built-in list instead.
+ */
 export function loadHidden(path: string | undefined): HiddenList {
   if (!path) return DEFAULT_HIDDEN;
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<HiddenList>;
-  return { models: parsed.models ?? [], fields: parsed.fields ?? {} };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (err) {
+    throw new Error(`ODOO_MCP_HIDDEN: cannot read ${path}: ${(err as Error).message}`);
+  }
+  const bad = (what: string) => new Error(`ODOO_MCP_HIDDEN (${path}): ${what}`);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw bad('expected a JSON object');
+  const { models = [], fields = {}, replaceDefaults = false, ...rest } = parsed as Record<string, unknown>;
+  const unknownKeys = Object.keys(rest).filter((k) => !k.startsWith('_')); // "_comment" etc. allowed
+  if (unknownKeys.length) throw bad(`unknown key(s) ${unknownKeys.join(', ')}; allowed: models, fields, replaceDefaults`);
+  const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length > 0);
+  if (!isNames(models)) throw bad('"models" must be a list of model names');
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw bad('"fields" must be an object { "<model>": ["field", ...] }');
+  for (const [model, names] of Object.entries(fields)) {
+    if (!isNames(names)) throw bad(`"fields"."${model}" must be a list of field names`);
+  }
+  if (typeof replaceDefaults !== 'boolean') throw bad('"replaceDefaults" must be true or false');
+
+  const own = { models, fields: fields as Record<string, string[]> };
+  if (replaceDefaults) return own;
+  const merged: Record<string, string[]> = {};
+  for (const [model, names] of [...Object.entries(DEFAULT_HIDDEN.fields), ...Object.entries(own.fields)]) {
+    merged[model] = [...new Set([...(merged[model] ?? []), ...names])];
+  }
+  return { models: [...new Set([...DEFAULT_HIDDEN.models, ...own.models])], fields: merged };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

@@ -1,0 +1,12 @@
+{
+  "_comment": "Example for ODOO_MCP_HIDDEN. These entries are ADDED to the built-in list (bank accounts, contracts, payslips, private employee data). Keep only what your company wants hidden from the assistant; field names checked against Odoo 18 source. Set \"replaceDefaults\": true only to replace the built-in list entirely.",
+  "models": [
+    "stock.valuation.layer"
+  ],
+  "fields": {
+    "product.template": ["standard_price"],
+    "product.product": ["standard_price"],
+    "sale.order": ["margin", "margin_percent"],
+    "sale.order.line": ["purchase_price", "margin", "margin_percent"]
+  }
+}

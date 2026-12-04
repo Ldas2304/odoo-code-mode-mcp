@@ -23,7 +23,8 @@ export function runInSandbox(code: string, opts: SandboxOptions): Promise<Sandbo
   const { host, ...guestOpts } = opts;
   const workerFile = import.meta.url.endsWith('.ts') ? './sandbox-worker.ts' : './sandbox-worker.js';
   const input: WorkerInput = { code, opts: guestOpts, hasHost: Boolean(host) };
-  const worker = new Worker(new URL(workerFile, import.meta.url), { workerData: input });
+  // execArgv: [] so flags of the parent process (e.g. --input-type) do not break the worker.
+  const worker = new Worker(new URL(workerFile, import.meta.url), { workerData: input, execArgv: [] });
 
   return new Promise((resolve) => {
     let done = false;
