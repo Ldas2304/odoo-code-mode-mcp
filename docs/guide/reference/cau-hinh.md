@@ -1,0 +1,56 @@
+# Biến môi trường và giới hạn
+
+Mọi cấu hình đều là biến môi trường của tiến trình server. Với Claude Desktop, đó là mục `env` của server trong file cấu hình (xem [cài đặt, bước 5](../how-to/cai-dat-cho-nhan-vien.md#5-thêm-cấu-hình-nếu-cần)).
+
+## Kết nối (bắt buộc)
+
+| Biến | Nội dung |
+|---|---|
+| `ODOO_URL` | Địa chỉ Odoo, ví dụ `https://odoo.congty.vn`. Dấu `/` ở cuối được bỏ đi |
+| `ODOO_DB` | Tên database |
+| `ODOO_LOGIN` | Login của user. Trên Odoo 20, server kiểm key có đúng là của login này không |
+| `ODOO_API_KEY` | API key của user, không phải mật khẩu. Odoo 20 cần key chỉ đọc |
+
+## Bảo mật và nhật ký
+
+| Biến | Mặc định | Nội dung |
+|---|---|---|
+| `ODOO_MCP_HIDDEN` | danh sách có sẵn | Đường dẫn file JSON ẩn thêm model và trường. Được gộp với [danh sách mặc định](danh-sach-an.md) |
+| `ODOO_MCP_ALLOW_RW_KEY` | tắt | Chỉ cho Odoo 20: `1` để nhận key đọc-ghi. Không nên bật |
+| `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | File nhật ký, mỗi lần `execute` một dòng. `off` để tắt |
+| `ODOO_MCP_LOG_DOMAINS` | tắt | `1` để ghi cả domain vào nhật ký, chỉ dùng khi gỡ lỗi |
+
+Một dòng nhật ký gồm: thời điểm, số lần gọi Odoo, các model đã đọc, số dòng, thời gian chạy, loại lỗi nếu có. Nhật ký không có API key, không có dữ liệu đọc được, và không có domain (trừ khi bật `ODOO_MCP_LOG_DOMAINS`).
+
+## Spec
+
+| Biến | Mặc định | Nội dung |
+|---|---|---|
+| `ODOO_MCP_SPEC_CACHE` | `~/.odoo-code-mode-mcp/spec-cache` | Thư mục lưu spec giữa các lần khởi động. `off` để tắt |
+| `ODOO_MCP_SPEC_TTL_MIN` | `60` | Sau bao nhiêu phút thì dựng lại spec ngầm |
+
+## Giới hạn
+
+| Biến | Mặc định | Giới hạn |
+|---|---|---|
+| `ODOO_MCP_TIMEOUT_MS` | `30000` | Thời gian chạy một script, tính bằng mili giây |
+| `ODOO_MCP_MEMORY_MB` | `64` | Bộ nhớ sandbox của `execute` |
+| `ODOO_MCP_SEARCH_MEMORY_MB` | `256` | Bộ nhớ sandbox của `search` (spec lớn) |
+| `ODOO_MCP_MAX_RPC` | `100` | Số lần gọi Odoo trong một lần chạy |
+| `ODOO_MCP_DEFAULT_LIMIT` | `80` | Số dòng mỗi lần gọi khi script không ghi `limit` |
+| `ODOO_MCP_MAX_LIMIT` | `500` | Số dòng tối đa mỗi lần gọi, và số id tối đa của `read` |
+| `ODOO_MCP_MAX_TOTAL_ROWS` | `5000` | Tổng số dòng đọc trong một lần chạy |
+| `ODOO_MCP_MAX_OUTPUT_KB` | `50` | Kích thước tối đa của kết quả trả về |
+
+Giá trị phải là số nguyên dương, sai thì server không khởi động. Vượt giới hạn thời gian, bộ nhớ, số lần gọi hay tổng số dòng thì lần chạy dừng với `LimitError`, kể cả khi script tự bắt lỗi.
+
+## Phiên bản Odoo
+
+Server nhận Odoo **18.x** và **20.x**:
+
+| | Odoo 18 | Odoo 20 |
+|---|---|---|
+| Đọc phiên bản | `common.version` qua `/jsonrpc` | `GET /json/version` |
+| Giao thức | JSON-RPC `/jsonrpc` | JSON-2 `/json/2/<model>/<method>` |
+| Xác thực | `common.authenticate` với login và key | Key gửi trong header `Authorization: bearer` |
+| Key chỉ đọc | không có | bắt buộc (trừ khi `ODOO_MCP_ALLOW_RW_KEY=1`) |

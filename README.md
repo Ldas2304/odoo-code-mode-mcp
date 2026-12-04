@@ -10,7 +10,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Overview](#overview) • [How it works](#how-it-works) • [Getting started](#getting-started) • [Configuration](#configuration) • [Development](#development)
+[Overview](#overview) • [How it works](#how-it-works) • [Getting started](#getting-started) • [Configuration](#configuration) • [Development](#development) • [User guide (Vietnamese)](docs/guide/README.md)
 
 </div>
 
@@ -195,6 +195,7 @@ Both keep their data in a Docker volume, and `npm run seed` can be run again saf
 | Path | Contents |
 |---|---|
 | `src/` | `server.ts` (MCP tools), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `dialect.ts` (Odoo 20 mapping), `odoo-client.ts` (JSON-RPC and JSON-2), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts` |
+| `docs/guide/` | User and admin guide in Vietnamese: tutorial, how-to guides, reference, explanations |
 | `docs/requirements/` | Business rules, acceptance scenarios, screen mockup and acceptance report |
 | `docs/context-brief.md` | The Odoo 18 and 20 behaviour the code relies on, cited from source |
 
