@@ -7,7 +7,7 @@
 [![CI](https://github.com/Ldas2304/odoo-code-mode-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Ldas2304/odoo-code-mode-mcp/actions/workflows/ci.yml)
 [![Odoo 18 | 20](https://img.shields.io/badge/Odoo-18.0%20%7C%2020.0-714B67)](https://www.odoo.com)
 [![MCP](https://img.shields.io/badge/MCP-stdio-black)](https://modelcontextprotocol.io)
-[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -93,7 +93,7 @@ return groups.map(g => ({ customer: g.partner_id[1], orders: g.partner_id_count,
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org) 20 or later.
+- [Node.js](https://nodejs.org) 22.12 or later.
 - An Odoo **18** or **20** database you can reach over HTTP(S). The server refuses to start on other versions.
 - An Odoo API key. In Odoo, open **Preferences → Account Security**:
   - Odoo 20: click **Create Read-only API Key** (recommended; the key starts with `ro_` and Odoo refuses any write) or **New API Key**. The server accepts both.

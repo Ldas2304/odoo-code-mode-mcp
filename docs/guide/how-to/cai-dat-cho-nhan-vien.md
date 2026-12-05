@@ -8,7 +8,7 @@ Dành cho IT hoặc chính nhân viên đó. Kết quả: Claude Desktop (hoặc
 ## Trước khi bắt đầu
 
 - Odoo **18** hoặc **20**. Phiên bản khác thì server không khởi động.
-- Máy nhân viên có Node.js 20 trở lên và Git.
+- Máy nhân viên có Node.js 22.12 trở lên và Git.
 - Biết 3 thông tin: địa chỉ Odoo (ví dụ `https://odoo.congty.vn`), tên database, và login của nhân viên (thường là email đăng nhập Odoo).
 
 Nếu không biết tên database: mở `https://<địa chỉ Odoo>/web/database/selector`. Trang này có thể bị tắt trên Odoo của công ty, khi đó hỏi người quản trị Odoo.
