@@ -49,7 +49,7 @@ d('Odoo %i writes', (major, { coreFor, direct, keys }) => {
     const out = await core.execute(`return await odoo.write('sale.order', [${order.id}], { client_order_ref: ${JSON.stringify(ref)} })`, p);
     expect(out.ok).toBe(true);
     expect(p.asked[0].message).toContain(order.name);
-    expect(p.asked[0].message).toContain(`→ ${ref}`);
+    expect(p.asked[0].message).toContain(`→ "${ref}"`);
     expect(out.writes).toMatchObject({ status: 'done', changes: [{ status: 'done', chatter: 'posted' }] });
     const [after] = (await direct('admin', 'sale.order', 'read', { ids: [order.id], fields: ['client_order_ref'] })) as { client_order_ref: string }[];
     expect(after.client_order_ref).toBe(ref);
