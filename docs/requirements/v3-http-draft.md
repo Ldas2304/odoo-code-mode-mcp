@@ -1,0 +1,29 @@
+# v3: bản HTTP dùng chung — bản nháp để hỏi (chưa ký)
+
+Ngày soạn: 05/12/2026. Trạng thái: **nháp**, chỉ có các câu hỏi và phương án Claude đề xuất. Chưa phải requirements: theo odoo-ba, cần người dùng trả lời và ký trước khi code.
+
+## Mục tiêu (theo lộ trình đã chốt)
+
+Nhân sự dùng trợ lý từ **Claude web** (và vẫn dùng được Claude Desktop, Claude Code) mà không cần cài Node hay server trên máy từng người. Bản stdio hiện tại giữ nguyên: lõi (`core.ts`) đã tách khỏi transport từ v1.
+
+## Câu hỏi cần trả lời
+
+| # | Câu hỏi | Phương án | Claude đề xuất |
+|---|---|---|---|
+| H-01 | Người dùng đăng nhập bằng gì? | a) OAuth: server làm "cổng đăng nhập", người dùng đăng nhập Odoo một lần rồi server giữ key của họ (mã hóa) · b) Mỗi người tự dán API key Odoo vào phần cấu hình connector · c) Một key dùng chung | **a**. Claude web thêm connector từ xa qua OAuth; b không có ô nhập key trên Claude web; c phá BR-03 (mỗi người chỉ thấy theo quyền của mình) |
+| H-02 | Server chạy ở đâu? | a) Máy chủ công ty, sau reverse proxy có HTTPS · b) Cloud (VPS, Cloudflare…) | **a**, cùng mạng với Odoo; chỉ mở HTTPS ra ngoài nếu cần Claude web (Claude web gọi từ hạ tầng Anthropic nên server phải có URL công khai) |
+| H-03 | Ghi có xác nhận trên HTTP | a) Giữ elicitation; client nào không hỗ trợ thì chỉ đọc (như BR-20) · b) Tắt ghi trên bản HTTP | **a**. Cần thử Claude web có hiện hộp elicitation không (giống Q-14 với Desktop) |
+| H-04 | Nhật ký | a) Một file nhật ký trên server cho mọi người (lộ trình bước 4) · b) Thêm trang xem nhật ký cho quản trị | **a** trước, b để sau |
+| H-05 | Giới hạn dùng chung | Mỗi người tối đa N lần `execute`/phút, toàn server tối đa M sandbox chạy cùng lúc | N = 20, M = 4 (mỗi sandbox tới 128 MB) |
+| H-06 | Phạm vi Odoo | Một Odoo (một database) cho mỗi server, hay nhiều | Một; muốn nhiều thì chạy nhiều server |
+| H-07 | Thu hồi | Người nghỉ việc / mất máy | Thu hồi key trong Odoo là đủ (server gọi Odoo bằng key đó nên lập tức hết quyền); thêm lệnh xóa key đã lưu trên server |
+
+## Rủi ro cần thử sớm (trước khi ký)
+
+1. Claude web có thêm được connector tự host qua OAuth với tài khoản của người dùng không (gói nào cho phép).
+2. Claude web có hỗ trợ elicitation không (quyết định H-03).
+3. Server giữ key Odoo của nhiều người: chỗ lưu, mã hóa, ai đọc được — cần người dùng chấp nhận mô hình này.
+
+## Không đổi
+
+Danh sách ẩn, allowlist ghi, sandbox, giới hạn script, spec: dùng lại nguyên từ v1/v2.
