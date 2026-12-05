@@ -1,9 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { vi } from 'vitest';
 import type { Config } from '../../src/config.js';
 import { DEFAULT_HIDDEN, DEFAULT_LIMITS } from '../../src/config.js';
 import { CodeModeCore } from '../../src/core.js';
 import { type CallParams, OdooClient } from '../../src/odoo-client.js';
+
+// Real Odoo, several test files at once against one small test server: building the spec of a
+// database with CRM and Project installed can take most of the 15 s unit-test budget.
+vi.setConfig({ testTimeout: 60_000 });
 
 export interface Keys {
   url: string;
