@@ -1,9 +1,13 @@
 import type { HiddenList, Limits } from './config.js';
+import { prepareCall } from './dialect.js';
 import { CodeModeError, hiddenError, LimitError, readOnlyError } from './errors.js';
 import type { OdooClient, OdooContext } from './odoo-client.js';
 import { isHiddenField, isHiddenModel, type ModelSpec, READ_METHODS, type UserInfo } from './spec.js';
 
-/** Positional parameters of each allowed method, as in odoo/models.py (Odoo 18). */
+/**
+ * Positional parameters of each allowed method, as in odoo/models.py (Odoo 18). Scripts use
+ * these names on every version; dialect.ts maps them for Odoo 20.
+ */
 const SIGNATURES: Record<string, string[]> = {
   search: ['domain', 'offset', 'limit', 'order'],
   search_read: ['domain', 'fields', 'offset', 'limit', 'order'],
@@ -110,7 +114,9 @@ export class ReadOnlyPolicy {
     let result: unknown;
     try {
       if (this.signal?.aborted) throw new LimitError('Run stopped');
-      result = await this.client.executeKw(model, method, [], callKwargs, this.signal);
+      const prepared = prepareCall(this.client.major, spec, method, callKwargs);
+      result = await this.client.call(model, prepared.method, prepared.params, this.signal);
+      if (prepared.reshape) result = prepared.reshape(result);
     } catch (err) {
       entry.ms = Date.now() - started;
       entry.error = `${(err as Error).name}: ${(err as Error).message}`;

@@ -3,7 +3,8 @@
  * Adds (or updates) this server in Claude Desktop's config, keeping a timestamped backup.
  *
  *   node scripts/claude-desktop.mjs --url https://odoo.example.com --db mydb --login me@example.com --key <api key>
- *   node scripts/claude-desktop.mjs --from-seed accountant     # test Odoo from `npm run seed`
+ *   node scripts/claude-desktop.mjs --from-seed accountant     # test Odoo 18 from `npm run seed`
+ *   node scripts/claude-desktop.mjs --from-seed accountant --odoo 20   # test Odoo 20 from `npm run seed:20`
  *   node scripts/claude-desktop.mjs --remove
  *
  * Options: --name <server name> (default "odoo"), --config <path to claude_desktop_config.json>.
@@ -44,7 +45,8 @@ function findConfig() {
 
 function connection() {
   if (args['from-seed']) {
-    const keys = JSON.parse(readFileSync(join(root, 'test', 'odoo', '.keys.json'), 'utf8'));
+    const dir = args.odoo === '20' ? 'odoo20' : 'odoo';
+    const keys = JSON.parse(readFileSync(join(root, 'test', dir, '.keys.json'), 'utf8'));
     const user = keys.users[args['from-seed']];
     if (!user) throw new Error(`No seeded user "${args['from-seed']}". Seeded: ${Object.keys(keys.users).join(', ')}`);
     return { url: keys.url, db: keys.db, login: user.login, key: user.key };

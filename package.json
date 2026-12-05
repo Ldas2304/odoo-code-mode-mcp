@@ -1,7 +1,7 @@
 {
   "name": "odoo-code-mode-mcp",
   "version": "0.1.0",
-  "description": "Read-only Code Mode MCP server for Odoo 18: search the API spec and run sandboxed JS queries with the user's own rights.",
+  "description": "Read-only Code Mode MCP server for Odoo 18 and 20: search the API spec and run sandboxed JS queries with the user's own rights.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -19,7 +19,8 @@
     "test": "vitest run test/unit",
     "test:it": "npm run build && vitest run test/integration",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "seed": "bash scripts/seed.sh",
+    "seed": "bash scripts/seed.sh 18",
+    "seed:20": "bash scripts/seed.sh 20",
     "desktop": "node scripts/claude-desktop.mjs"
   },
   "dependencies": {
