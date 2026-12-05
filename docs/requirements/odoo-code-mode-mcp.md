@@ -1,6 +1,6 @@
 # Odoo Code Mode MCP — Yêu cầu
 
-Trạng thái: **đã ký duyệt ngày 03/12/2026** (người dùng: "oke nhé, làm tất cho tôi", chấp nhận mọi phương án đề xuất còn mở)
+Trạng thái: v1 (chỉ đọc) **đã ký duyệt ngày 03/12/2026** (người dùng: "oke nhé, làm tất cho tôi", chấp nhận mọi phương án đề xuất còn mở). **v2 (ghi có xác nhận, mục 12) là bản nháp ngày 05/12/2026, chờ ký.**
 Phiên bản Odoo: **18.0**, và **20.0** từ ngày 04/12/2026 (mục 11). Dự án độc lập, không cần module riêng nào trong Odoo. Dữ liệu demo: dữ liệu demo có sẵn của các app chuẩn (Bán hàng, Kế toán, Kho, Mua hàng).
 Màn hình: `odoo-code-mode-mcp-mockup.html` (sinh từ `odoo-code-mode-mcp-mockup.json`, ký cùng tài liệu này).
 
@@ -33,7 +33,7 @@ Trong phạm vi:
 - Bộ câu hỏi mẫu dùng làm demo và kiểm thử.
 
 Ngoài phạm vi (v1):
-- **Mọi thao tác ghi**: tạo, sửa, xóa, xác nhận, duyệt, gửi.
+- **Mọi thao tác ghi**: tạo, sửa, xóa, xác nhận, duyệt, gửi. Từ v2, ghi được mở có kiểm soát (mục 12).
 - Sửa hay phụ thuộc module riêng nào trong Odoo.
 - Transport HTTP và chạy chung cho nhiều người dùng.
 - Odoo 17 và 19.
@@ -160,6 +160,7 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
   - `odoo.read` hỏng trên Odoo 18, vì `ids` phải là tham số vị trí;
   - danh sách ẩn mặc định thiếu một số trường riêng của nhân viên (giới tính, hôn nhân, con cái, tuổi, mã PIN, giấy tờ), nay đã bổ sung cho cả hai bản;
   - `hidden.example.json` còn hở giá vốn qua `stock.quant.value`, `product.product.avg_cost/total_value` và `stock.move.price_unit`, nay đã ẩn.
+- 05/12/2026: bản nháp **v2, ghi có xác nhận** (mục 12): BR-15..BR-25, AC-20..AC-33, Q-14..Q-16; sửa giới hạn ở BR-02, BR-06.
 
 ## 11. Hỗ trợ Odoo 20 (04/12/2026)
 
@@ -168,3 +169,94 @@ Người dùng yêu cầu: "viết cho cả odoo 18 và 20", chọn làm server 
 Quyết định khi nghiệm thu:
 - **Q-12** Claude đề xuất chỉ nhận key chỉ đọc trên Odoo 20. Người dùng chọn ngược lại (04/12/2026: "cho phép nhé. có thể theo phân quyền của họ thì tốt"): nhận cả key thường, quyền đọc theo phân quyền Odoo của từng user. Key chỉ đọc vẫn được khuyên dùng, và bắt buộc được bằng `ODOO_MCP_REQUIRE_RO_KEY=1` (BR-14).
 - **Q-13** Không hỗ trợ Odoo 19 (người dùng xác nhận 04/12/2026: "không hỗ trợ odoo 19 nhé"). Hướng xây đã sẵn: bản 19 có JSON-2 nhưng `read_group` vẫn theo kiểu cũ. Thêm khi có người cần.
+
+## 12. Ghi có xác nhận (v2, bản nháp 05/12/2026, chờ ký)
+
+### 12.1 Bối cảnh và quyết định
+
+Người dùng yêu cầu ngày 05/12/2026: mở quyền ghi, **mục tiêu là phê duyệt trong ERP và chuyển stage trên pipeline**. Cách làm theo đề xuất của Claude: chỉ ghi qua allowlist, mỗi lần ghi có hộp xác nhận do server bật lên (MCP elicitation), client không có hộp này thì không ghi được.
+
+Vì sao không dùng cách xác nhận 2 bước (plan rồi `confirm(mã)`): AI thấy mã trong kết quả tool nên tự confirm được, tức là không có người nào thật sự đồng ý (phát hiện ngày 03/12/2026). Hộp elicitation do client hiện thẳng cho người dùng, AI không bấm thay được.
+
+Bằng chứng đã kiểm ngày 05/12/2026:
+- Thư viện `@modelcontextprotocol/sdk` có `elicitInput`, và báo lỗi "Client does not support form elicitation" khi client không khai báo khả năng này. Server dựa vào lỗi đó để chặn ghi.
+- Claude Code 2.1.337 khai báo hỗ trợ elicitation dạng form và url (kiểm bằng `scripts/elicitation-probe.mjs`).
+- Claude Desktop: **chưa biết**, chờ người dùng thử bằng `scripts/elicitation-probe.mjs` trên máy trạm (Q-14).
+
+Đã chốt trong vòng phỏng vấn ngày 05/12/2026:
+
+| # | Câu hỏi | Chọn |
+|---|---|---|
+| 1 | Bản đầu ghi được gì | **Duyệt/từ chối của `multi_level_approval`**, **chuyển stage pipeline** (`crm.lead`, `project.task`), và **quản trị tự khai thêm** method khác |
+| 2 | Một script ghi nhiều bản ghi | **Một hộp liệt kê đủ từng thay đổi**, đồng ý hết hoặc từ chối hết, tối đa 20 thay đổi |
+| 3 | Lý do từ chối | **AI soạn sẵn trong hộp, người dùng sửa được** trước khi đồng ý |
+| 4 | Giới hạn script | Mức giữa do Claude đề xuất: 60 giây, 200 lần gọi, 10.000 dòng, 128 MB (BR-02, BR-06 sửa lại) |
+
+### 12.2 Vai trò thêm
+
+| Vai trò | Làm gì |
+|---|---|
+| Người duyệt | Nhờ AI duyệt hoặc từ chối đề nghị đang chờ mình, đọc hộp xác nhận rồi đồng ý hoặc không |
+| Nhân viên kinh doanh / dự án | Nhờ AI chuyển stage cơ hội hoặc công việc |
+| Quản trị | Khai allowlist ghi; không khai thì server vẫn chỉ đọc như v1 |
+
+### 12.3 Quy trình: duyệt qua AI
+
+1. Người duyệt hỏi: "Duyệt hết các đề nghị thanh toán dưới 5 triệu đang chờ tôi, còn TT-0011 thì từ chối vì thiếu hóa đơn VAT".
+2. AI gọi `search` để biết model và method nào được ghi (`spec.writes`).
+3. AI gọi `execute`. Script đọc các đề nghị chờ duyệt, rồi gọi `odoo.action('mla.request', 'action_approval_approve', [ids])` và `odoo.action('mla.request', 'action_approval_reject', [11], { reason: 'Thiếu hóa đơn VAT' })`.
+4. Các lệnh ghi **chưa chạy**. Script chạy xong, server gom các lệnh ghi lại, đọc tên và các trường hiển thị của từng bản ghi, rồi bật **một hộp xác nhận** liệt kê đủ từng thay đổi. Lý do từ chối là ô sửa được, điền sẵn câu AI soạn.
+5. Người duyệt đồng ý → server chạy lần lượt từng lệnh bằng key của người đó. Từ chối hoặc đóng hộp → không lệnh nào chạy.
+6. Kết quả trả AI: từng lệnh thành công hay lỗi (lỗi Odoo giữ nguyên loại, ví dụ "không phải lượt của bạn"). AI báo lại cho người dùng.
+
+### 12.4 Ma trận ghi mặc định (file mẫu `writes.example.json`)
+
+| Model | Được ghi | Hiện trong hộp | Ghi chú |
+|---|---|---|---|
+| `mla.request` | `action_approval_approve()`, `action_approval_reject(reason)` | số phiếu, loại, số tiền, người đề nghị | Chỉ khi DB có module `multi_level_approval`. Odoo tự kiểm có đúng lượt duyệt của user không |
+| `crm.lead` | `write` trường `stage_id`; `action_set_won()`; đánh dấu thua kèm lý do | tên cơ hội, khách, doanh thu dự kiến, stage cũ → mới | Cách đánh dấu thua trên Odoo 18 và 20 (method hay wizard `crm.lead.lost`) kiểm ở odoo-workflow |
+| `project.task` | `write` trường `stage_id` | tên công việc, dự án, stage cũ → mới | |
+
+Không có file allowlist thì không ghi được gì.
+
+### 12.5 Quy tắc nghiệp vụ
+
+- **BR-15** Ghi bị tắt khi quản trị không khai allowlist (`ODOO_MCP_WRITES` trỏ tới file JSON). File khai theo model: các trường được `write`, các method được gọi, tham số nào là "lý do", và các trường hiện trong hộp xác nhận. File sai cấu trúc thì server không khởi động và báo rõ lỗi. Method bắt đầu bằng `_`, cùng `unlink`, `create`, `copy`, `sudo`, `with_user` thì **không khai được**, kể cả khi quản trị ghi vào file.
+- **BR-16** Script ghi bằng `odoo.write(model, ids, vals)` và `odoo.action(model, method, ids, kwargs)`. Lệnh ngoài allowlist, hoặc `write` có trường ngoài danh sách được phép, bị chặn ngay trong sandbox như BR-05. Trường trong danh sách ẩn (BR-10) không ghi được.
+- **BR-17** Các lệnh ghi **không chạy trong lúc script chạy**. Server gom chúng lại theo thứ tự và chỉ chạy sau khi người dùng đồng ý. Script nhận về một giá trị "đang chờ xác nhận", không phải kết quả ghi, nên không dùng được kết quả ghi để quyết định tiếp. Mỗi lần `execute` có tối đa **20** thay đổi (mỗi bản ghi trong một lệnh tính là một thay đổi). Vượt thì cả lần chạy bị dừng, không hộp nào hiện, và lỗi nói AI chia nhỏ ra.
+- **BR-18** Trước khi ghi, server bật **một hộp xác nhận** bằng MCP elicitation, liệt kê từng thay đổi: thao tác (nhãn trong allowlist, ví dụ "Duyệt"), tên bản ghi, các trường hiển thị, và với `write` là giá trị cũ → mới (tên stage, không phải id). Server tự đọc các thông tin này từ Odoo bằng quyền của người dùng, không lấy từ chữ AI đưa. Người dùng đồng ý hết hoặc từ chối hết.
+- **BR-19** Tham số được khai là "lý do" hiện thành ô sửa được trong hộp, điền sẵn câu AI soạn. Giá trị gửi Odoo là giá trị **sau khi người dùng sửa**. Ô lý do để trống thì không cho đồng ý.
+- **BR-20** Client không hỗ trợ elicitation thì mọi lệnh ghi bị từ chối với lỗi nói rõ lý do, các lệnh đọc vẫn chạy. Không có cách nào khác để xác nhận (không có tool `confirm`).
+- **BR-21** Người dùng đồng ý → server chạy từng lệnh theo thứ tự bằng uid và key của người dùng (BR-03), mỗi lệnh là một giao dịch riêng của Odoo. Lệnh nào lỗi thì **dừng ở đó**, các lệnh sau không chạy, các lệnh trước đã chạy vẫn giữ. Kết quả trả AI liệt kê từng thay đổi: đã chạy, lỗi (kèm loại lỗi Odoo) hay chưa chạy. Người dùng từ chối, đóng hộp hoặc để quá **10 phút** → không lệnh nào chạy, kết quả nói rõ người dùng không đồng ý, và mô tả tool dặn AI không tự gửi lại cùng thay đổi khi người dùng chưa yêu cầu.
+- **BR-22** Thời gian chờ người dùng trả lời hộp không tính vào giới hạn thời gian của script (BR-02).
+- **BR-23** Nhật ký (BR-11) ghi thêm cho mỗi lần có ghi: model, thao tác, id bản ghi, người dùng chọn gì (đồng ý / từ chối / đóng / hết giờ / client không hỗ trợ), và kết quả từng lệnh. Không ghi giá trị trường hay nội dung lý do.
+- **BR-24** Spec (`search`) có thêm `spec.writes`: các model, trường và method được ghi theo allowlist, cùng giới hạn 20 thay đổi, để AI biết trước được làm gì. Khi ghi đang bật, tool `execute` không còn khai `readOnlyHint`.
+- **BR-25** Với Odoo 20, key chỉ đọc (`ro_…`) không ghi được. Server phát hiện khi khởi động: allowlist có khai mà key chỉ đọc thì ghi bị tắt, spec ghi chú lý do. Bật `ODOO_MCP_REQUIRE_RO_KEY=1` cùng allowlist là cấu hình mâu thuẫn, server không khởi động.
+- **BR-02, BR-06 (sửa)** Giới hạn mặc định mới: **60 giây**, **128 MB**, **200** lần gọi Odoo, **10.000** dòng mỗi lần chạy. Giữ 500 dòng mỗi lần gọi, 80 dòng khi không ghi limit, và 50 KB kết quả.
+
+### 12.6 Kịch bản nghiệm thu
+
+| AC | Vai trò | Given / When / Then | BR | Kiểm bằng |
+|---|---|---|---|---|
+| AC-20 | Quản trị | Không khai `ODOO_MCP_WRITES` → `odoo.write` / `odoo.action` bị chặn như v1, không hộp nào hiện. File khai `unlink` hoặc `_compute_x` → server không khởi động | 15 | UT |
+| AC-21 | Người duyệt | Có 3 đề nghị chờ mình: nhờ AI duyệt 2, từ chối 1 → **một** hộp liệt kê 3 dòng có số phiếu, số tiền, người đề nghị, ô lý do điền sẵn. Đồng ý → 2 phiếu chuyển bước tiếp, 1 phiếu bị từ chối với đúng lý do người dùng đã sửa; chatter của phiếu ghi tên người duyệt | 16, 17, 18, 19, 21 | IT, MC |
+| AC-22 | Người duyệt | Cùng yêu cầu như AC-21 nhưng bấm từ chối trong hộp → không phiếu nào đổi; AI báo người dùng không đồng ý và không tự gửi lại | 21 | IT, MC |
+| AC-23 | Người duyệt | Nhờ AI duyệt phiếu không phải lượt của mình → hộp vẫn hiện (server không đoán quyền), đồng ý → Odoo báo lỗi, phiếu không đổi, các lệnh sau trong cùng lô không chạy | 03, 21 | IT |
+| AC-24 | Nhân viên kinh doanh | "Chuyển cơ hội Lắp đặt kho sang Đàm phán" → hộp ghi "Đề xuất → Đàm phán" bằng tên stage; đồng ý → stage đổi trên kanban CRM | 16, 18 | IT, MC |
+| AC-25 | Nhân viên kinh doanh | Script ghi `crm.lead` trường `expected_revenue` (ngoài allowlist) → bị chặn trong sandbox, Odoo không bị gọi | 16 | UT |
+| AC-26 | Người dùng | Script ghi 21 thay đổi → dừng, không hộp nào hiện, lỗi nói chia nhỏ | 17 | UT |
+| AC-27 | Người dùng | Client không hỗ trợ elicitation (client giả) → lệnh ghi bị từ chối với lỗi rõ ràng; lệnh đọc trong cùng script vẫn chạy | 20 | UT |
+| AC-28 | Người dùng | Để hộp mở quá 10 phút → không lệnh nào chạy; script không bị tính quá giờ trong lúc chờ | 21, 22 | UT |
+| AC-29 | Quản trị | Sau AC-21..24: nhật ký có đủ model, thao tác, id, lựa chọn và kết quả; không có giá trị trường, lý do hay API key | 23, 03 | UT, IT |
+| AC-30 | Người dùng | `search` → `spec.writes` liệt kê đúng allowlist và giới hạn 20 | 24 | UT |
+| AC-31 | Quản trị, Odoo 20 | Allowlist có khai, key chỉ đọc → ghi tắt, spec ghi lý do, đọc vẫn chạy. Thêm `ODOO_MCP_REQUIRE_RO_KEY=1` → không khởi động | 25 | UT, IT |
+| AC-32 | Người dùng | Script đọc 9.000 dòng trong 200 lần gọi, chạy 45 giây → chạy hết; dòng thứ 10.001 hoặc lần gọi thứ 201 → dừng, báo giới hạn | 02, 06 | UT |
+| AC-33 | Nhân viên dự án | Chuyển một công việc `project.task` sang stage khác → hộp ghi stage cũ → mới; đồng ý → đổi trên kanban dự án | 16, 18 | IT |
+
+AC-21..AC-24 và AC-33 chạy trên cả Odoo 18 và Odoo 20, trừ phần `mla.request` chỉ chạy trên Odoo 18 vì module duyệt mới có bản 18.
+
+### 12.7 Câu hỏi còn mở
+
+- **Q-14** Claude Desktop có hiện hộp elicitation không, và ô lý do có điền sẵn được không. Chờ người dùng thử `scripts/elicitation-probe.mjs`. Nếu không: người dùng Desktop chỉ đọc được, muốn ghi thì dùng Claude Code; hoặc chờ bản HTTP và client khác. **Ảnh hưởng tới cách triển khai, không ảnh hưởng tới code.**
+- **Q-15** Có ghi thêm một dòng vào chatter của bản ghi, ví dụ "Thực hiện qua trợ lý AI", để người khác trong Odoo biết thao tác đi qua AI không? Claude đề xuất **có**: v1 không có nhật ký tập trung, chatter là chỗ duy nhất cả công ty cùng thấy. Cái giá là thêm một lệnh `message_post` sau mỗi thay đổi, và user cần quyền đăng ghi chú trên bản ghi đó.
+- **Q-16** Cài thêm app CRM và Dự án vào Odoo thử (18 và 20) để chạy AC-24 và AC-33. Claude đề xuất **có**, không ảnh hưởng tới dữ liệu demo đang dùng cho D-1..D-5.
