@@ -1,6 +1,6 @@
 # Odoo Code Mode MCP — Yêu cầu
 
-Trạng thái: v1 (chỉ đọc) **đã ký duyệt ngày 03/12/2026** (người dùng: "oke nhé, làm tất cho tôi", chấp nhận mọi phương án đề xuất còn mở). **v2 (ghi có xác nhận, mục 12) là bản nháp ngày 05/12/2026, chờ ký.**
+Trạng thái: v1 (chỉ đọc) **đã ký duyệt ngày 03/12/2026** (người dùng: "oke nhé, làm tất cho tôi", chấp nhận mọi phương án đề xuất còn mở). **v2 (ghi có xác nhận, mục 12) đã ký ngày 05/12/2026** (người dùng: "ừm oke rồi đấy. có chỉnh sửa sau"; Q-16 vẫn hoãn).
 Phiên bản Odoo: **18.0**, và **20.0** từ ngày 04/12/2026 (mục 11). Dự án độc lập, không cần module riêng nào trong Odoo. Dữ liệu demo: dữ liệu demo có sẵn của các app chuẩn (Bán hàng, Kế toán, Kho, Mua hàng).
 Màn hình: `odoo-code-mode-mcp-mockup.html` (sinh từ `odoo-code-mode-mcp-mockup.json`, ký cùng tài liệu này).
 
@@ -160,6 +160,7 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
   - `odoo.read` hỏng trên Odoo 18, vì `ids` phải là tham số vị trí;
   - danh sách ẩn mặc định thiếu một số trường riêng của nhân viên (giới tính, hôn nhân, con cái, tuổi, mã PIN, giấy tờ), nay đã bổ sung cho cả hai bản;
   - `hidden.example.json` còn hở giá vốn qua `stock.quant.value`, `product.product.avg_cost/total_value` và `stock.move.price_unit`, nay đã ẩn.
+- 05/12/2026: ký v2 cùng mockup; người dùng có thể chỉnh sau (mục 10 ghi lại khi có).
 - 05/12/2026: bản nháp **v2, ghi có xác nhận** (mục 12): BR-15..BR-25, AC-20..AC-33, Q-14..Q-16; sửa giới hạn ở BR-02, BR-06.
 
 ## 11. Hỗ trợ Odoo 20 (04/12/2026)
@@ -170,7 +171,7 @@ Quyết định khi nghiệm thu:
 - **Q-12** Claude đề xuất chỉ nhận key chỉ đọc trên Odoo 20. Người dùng chọn ngược lại (04/12/2026: "cho phép nhé. có thể theo phân quyền của họ thì tốt"): nhận cả key thường, quyền đọc theo phân quyền Odoo của từng user. Key chỉ đọc vẫn được khuyên dùng, và bắt buộc được bằng `ODOO_MCP_REQUIRE_RO_KEY=1` (BR-14).
 - **Q-13** Không hỗ trợ Odoo 19 (người dùng xác nhận 04/12/2026: "không hỗ trợ odoo 19 nhé"). Hướng xây đã sẵn: bản 19 có JSON-2 nhưng `read_group` vẫn theo kiểu cũ. Thêm khi có người cần.
 
-## 12. Ghi có xác nhận (v2, bản nháp 05/12/2026, chờ ký)
+## 12. Ghi có xác nhận (v2, ký ngày 05/12/2026)
 
 ### 12.1 Bối cảnh và quyết định
 
