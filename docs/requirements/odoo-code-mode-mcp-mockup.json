@@ -1,14 +1,18 @@
 {
   "title": "Odoo Code Mode MCP — mockup",
-  "subtitle": "Trợ lý tra cứu chỉ đọc cho Odoo 18",
+  "subtitle": "Trợ lý Odoo 18 và 20: v1 chỉ đọc (đã ký), v2 ghi có xác nhận (nháp 05/12/2026)",
   "lang": "vi",
   "app": "Odoo 18 + AI client",
   "menus": [
     "Tùy chọn",
-    "Mua hàng"
+    "Mua hàng",
+    "Đề nghị",
+    "CRM"
   ],
   "roles": [
     "Người dùng",
+    "Người duyệt",
+    "NV kinh doanh",
     "Quản trị"
   ],
   "server_rules": [
@@ -19,7 +23,7 @@
       ]
     },
     {
-      "text": "execute: QuickJS WASM, không có mạng/file/process; 30 giây, 64 MB, 100 RPC, 50 KB",
+      "text": "execute: QuickJS WASM, không có mạng/file/process; 60 giây, 128 MB, 200 lần gọi Odoo, 50 KB (v2)",
       "br": [
         "BR-02"
       ]
@@ -31,13 +35,25 @@
       ]
     },
     {
+      "text": "Một API cho Odoo 18 và 20: JSON-2 và formatted_read_group ở bản 20, kết quả theo dạng 18",
+      "br": [
+        "BR-13"
+      ]
+    },
+    {
+      "text": "Odoo 20: nhận key thường và key chỉ đọc; ODOO_MCP_REQUIRE_RO_KEY=1 bắt buộc key chỉ đọc",
+      "br": [
+        "BR-14"
+      ]
+    },
+    {
       "text": "Chỉ các method đọc được gửi tới Odoo; mọi method khác bị chặn trong sandbox",
       "br": [
         "BR-05"
       ]
     },
     {
-      "text": "Mặc định limit 80, tối đa 500 dòng mỗi lần gọi, 5.000 dòng mỗi lần chạy; có cờ truncated",
+      "text": "Mặc định limit 80, tối đa 500 dòng mỗi lần gọi, 10.000 dòng mỗi lần chạy (v2); có cờ truncated",
       "br": [
         "BR-06"
       ]
@@ -64,6 +80,60 @@
       "text": "Nhật ký trên máy: thời điểm, số lần gọi, model, số dòng, thời gian, lỗi; không key, không dữ liệu",
       "br": [
         "BR-11"
+      ]
+    },
+    {
+      "text": "v2: không khai ODOO_MCP_WRITES thì không ghi được gì; unlink/create/copy/method bắt đầu bằng _ không khai được",
+      "br": [
+        "BR-15"
+      ]
+    },
+    {
+      "text": "v2: odoo.write / odoo.action ngoài allowlist hoặc trường ẩn bị chặn trong sandbox",
+      "br": [
+        "BR-16"
+      ]
+    },
+    {
+      "text": "v2: lệnh ghi được gom lại, chỉ chạy sau khi người dùng đồng ý; tối đa 20 thay đổi mỗi lần execute",
+      "br": [
+        "BR-17"
+      ]
+    },
+    {
+      "text": "v2: client không có elicitation thì từ chối mọi lệnh ghi, đọc vẫn chạy; không có tool confirm",
+      "br": [
+        "BR-20"
+      ]
+    },
+    {
+      "text": "v2: chạy lần lượt bằng key của người dùng, lỗi thì dừng ở đó; từ chối / đóng / quá 10 phút thì không chạy gì",
+      "br": [
+        "BR-21"
+      ]
+    },
+    {
+      "text": "v2: thời gian chờ người dùng không tính vào 60 giây của script",
+      "br": [
+        "BR-22"
+      ]
+    },
+    {
+      "text": "v2: nhật ký ghi model, thao tác, id, lựa chọn, kết quả; không giá trị, không lý do, không key",
+      "br": [
+        "BR-23"
+      ]
+    },
+    {
+      "text": "v2: spec.writes cho AI biết được ghi gì; execute bỏ readOnlyHint khi ghi bật",
+      "br": [
+        "BR-24"
+      ]
+    },
+    {
+      "text": "v2, Odoo 20: key chỉ đọc thì ghi tắt; REQUIRE_RO_KEY cùng allowlist thì không khởi động",
+      "br": [
+        "BR-25"
       ]
     }
   ],
@@ -236,6 +306,269 @@
       ],
       "notes": [
         "Danh sách Đơn mua chuẩn của Odoo 18, lọc tay. Kết quả AI phải trùng danh sách này (AC-04, BR-12)."
+      ]
+    },
+    {
+      "id": "confirm-approve",
+      "kind": "dialog",
+      "menu": "4. Hộp xác nhận: duyệt/từ chối",
+      "title": "odoo muốn thực hiện 3 thay đổi",
+      "breadcrumb": [
+        "Claude Desktop / Claude Code"
+      ],
+      "roles": [
+        "Người duyệt"
+      ],
+      "br": [
+        "BR-17",
+        "BR-18",
+        "BR-19"
+      ],
+      "alerts": [
+        {
+          "text": "[THAY ĐỔI THẬT, bằng tài khoản của bạn] Đọc kỹ từng dòng. Đồng ý là chạy cả 3, từ chối là không chạy dòng nào.",
+          "kind": "warning",
+          "br": [
+            "BR-18"
+          ]
+        },
+        {
+          "text": "1. Duyệt · Đề nghị TT-0007 · Thanh toán · 4.200.000 ₫ · người đề nghị: Lê Thu Hà",
+          "kind": "info",
+          "br": [
+            "BR-18"
+          ]
+        },
+        {
+          "text": "2. Duyệt · Đề nghị TT-0009 · Mua sắm · 3.200.000 ₫ · người đề nghị: Phạm Quốc Bảo",
+          "kind": "info",
+          "br": [
+            "BR-18"
+          ]
+        },
+        {
+          "text": "3. Từ chối · Đề nghị TT-0011 · Thanh toán · 45.000.000 ₫ · người đề nghị: Trần Minh Khoa",
+          "kind": "danger",
+          "br": [
+            "BR-18"
+          ]
+        }
+      ],
+      "fields": [
+        {
+          "label": "Lý do từ chối TT-0011",
+          "type": "text",
+          "value": "Thiếu hóa đơn VAT đính kèm",
+          "required": true,
+          "hint": "AI soạn sẵn, bạn sửa được. Giá trị gửi Odoo là giá trị sau khi sửa.",
+          "br": [
+            "BR-19"
+          ]
+        }
+      ],
+      "buttons": [
+        {
+          "label": "Đồng ý",
+          "primary": true,
+          "br": [
+            "BR-21"
+          ]
+        },
+        {
+          "label": "Từ chối",
+          "br": [
+            "BR-21"
+          ]
+        },
+        {
+          "label": "Hủy (đóng hộp)",
+          "style": "link",
+          "br": [
+            "BR-21"
+          ]
+        }
+      ],
+      "notes": [
+        "Hộp do client AI vẽ (MCP elicitation), không phải màn hình Odoo: giao diện thật khác nhau giữa Claude Code và Claude Desktop. Mockup chỉ cam kết NỘI DUNG: danh sách thay đổi, ô lý do sửa được, 3 lựa chọn.",
+        "Tên, số tiền, người đề nghị do server đọc từ Odoo, không lấy chữ AI (BR-18).",
+        "Q-14: chưa biết Claude Desktop có hiện hộp này và điền sẵn ô lý do không. Claude Code 2.1.337 có hỗ trợ."
+      ]
+    },
+    {
+      "id": "confirm-stage",
+      "kind": "dialog",
+      "menu": "5. Hộp xác nhận: chuyển stage",
+      "title": "odoo muốn thực hiện 1 thay đổi",
+      "breadcrumb": [
+        "Claude Desktop / Claude Code"
+      ],
+      "roles": [
+        "NV kinh doanh"
+      ],
+      "br": [
+        "BR-16",
+        "BR-18"
+      ],
+      "alerts": [
+        {
+          "text": "1. Đổi stage · Cơ hội \"Lắp đặt kho Bình Dương\" · khách: Công ty Kho vận Đông Á · 320.000.000 ₫ · Đề xuất → Đàm phán",
+          "kind": "info",
+          "br": [
+            "BR-18"
+          ]
+        }
+      ],
+      "fields": [],
+      "buttons": [
+        {
+          "label": "Đồng ý",
+          "primary": true,
+          "br": [
+            "BR-21"
+          ]
+        },
+        {
+          "label": "Từ chối",
+          "br": [
+            "BR-21"
+          ]
+        }
+      ],
+      "notes": [
+        "Stage hiện bằng tên, không bằng id. Chỉ trường stage_id được ghi (allowlist mặc định); ghi expected_revenue bị chặn (AC-25)."
+      ]
+    },
+    {
+      "id": "result-request",
+      "kind": "form",
+      "menu": "6. Phiếu sau khi từ chối (Odoo)",
+      "title": "Đề nghị",
+      "breadcrumb": [
+        "Đề nghị",
+        "TT-0011"
+      ],
+      "roles": [
+        "Người duyệt",
+        "Người dùng"
+      ],
+      "br": [
+        "BR-21",
+        "BR-03"
+      ],
+      "states": [
+        "Nháp",
+        "Chờ duyệt",
+        "Đã duyệt",
+        "Bị từ chối"
+      ],
+      "state": "Bị từ chối",
+      "record_title": "TT-0011",
+      "groups": [
+        {
+          "title": "Thông tin",
+          "fields": [
+            {
+              "label": "Loại",
+              "type": "many2one",
+              "value": "Thanh toán"
+            },
+            {
+              "label": "Số tiền",
+              "type": "monetary",
+              "value": "45.000.000 ₫"
+            },
+            {
+              "label": "Người đề nghị",
+              "type": "many2one",
+              "value": "Trần Minh Khoa"
+            }
+          ]
+        }
+      ],
+      "chatter": [
+        {
+          "author": "Nguyễn Văn An (người duyệt)",
+          "when": "05/12/2026 10:42",
+          "text": "Từ chối: Thiếu hóa đơn VAT đính kèm"
+        },
+        {
+          "author": "Nguyễn Văn An (người duyệt)",
+          "when": "05/12/2026 10:42",
+          "text": "Ghi chú: Thực hiện qua trợ lý AI (Q-15, chờ chốt)"
+        }
+      ],
+      "notes": [
+        "Chatter ghi tên người duyệt thật vì lệnh chạy bằng key của họ (BR-03). Dòng 'Thực hiện qua trợ lý AI' chỉ có nếu Q-15 chọn có.",
+        "Màn hình của module multi_level_approval, không sửa gì module đó."
+      ]
+    },
+    {
+      "id": "result-crm",
+      "kind": "kanban",
+      "menu": "7. Pipeline sau khi đổi stage (Odoo)",
+      "title": "Pipeline",
+      "breadcrumb": [
+        "CRM",
+        "Pipeline"
+      ],
+      "roles": [
+        "NV kinh doanh"
+      ],
+      "br": [
+        "BR-21"
+      ],
+      "cards": [
+        {
+          "title": "Đàm phán · Lắp đặt kho Bình Dương",
+          "subtitle": "Công ty Kho vận Đông Á",
+          "lines": [
+            "320.000.000 ₫"
+          ],
+          "badge": "vừa chuyển",
+          "badge_kind": "success",
+          "br": [
+            "BR-21"
+          ]
+        },
+        {
+          "title": "Đề xuất · Phần mềm kho Hưng Phát",
+          "subtitle": "Hưng Phát Logistics",
+          "lines": [
+            "85.000.000 ₫"
+          ]
+        }
+      ],
+      "notes": [
+        "Kanban CRM chuẩn của Odoo. Cần cài app CRM vào Odoo thử (Q-16)."
+      ]
+    },
+    {
+      "id": "no-elicit",
+      "kind": "dialog",
+      "menu": "8. Client không hỗ trợ xác nhận",
+      "title": "Câu trả lời trong chat",
+      "breadcrumb": [
+        "AI client không có elicitation"
+      ],
+      "roles": [
+        "Người dùng"
+      ],
+      "br": [
+        "BR-20"
+      ],
+      "alerts": [
+        {
+          "text": "Không thực hiện được: client này không hiện được hộp xác nhận, nên server không cho ghi. Các số liệu đọc vẫn có ở dưới. Hãy dùng Claude Code để duyệt.",
+          "kind": "warning",
+          "br": [
+            "BR-20"
+          ]
+        }
+      ],
+      "fields": [],
+      "buttons": [],
+      "notes": [
+        "Câu chữ do AI viết dựa trên lỗi server trả; mockup chỉ cam kết ý: không ghi, đọc vẫn chạy, có hướng dẫn."
       ]
     }
   ]
