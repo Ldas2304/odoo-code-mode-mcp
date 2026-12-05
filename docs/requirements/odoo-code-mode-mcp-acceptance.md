@@ -139,7 +139,7 @@ Phạm vi: mục 12 của requirements (BR-15..BR-25, AC-20..AC-33). Môi trư�
 - Odoo 20 thử (cổng 8170), database `ocm_demo`;
 - Claude Code trên Windows nối tới Odoo thử qua đường hầm SSH (`scripts/ssh-tunnel.mjs`), server `odoo-test-ubuntu`, user `mla_approver`, allowlist theo `writes.example.json`.
 
-Cột "Kiểm bằng": UT là `npm test` (Odoo giả, client giả có và không có elicitation), **155 test đạt**. IT là `npm run test:it` trên Ubuntu (commit `f883da5`), **48 test đạt, 2 bỏ qua** (AC-17 và AC-31 chỉ áp dụng cho Odoo 20 nên bỏ qua trên Odoo 18). MC là người dùng bấm hộp xác nhận thật trong Claude Code.
+Cột "Kiểm bằng": UT là `npm test` (Odoo giả, client giả có và không có elicitation), **155 test đạt** (160 sau rà soát lần 2). IT là `npm run test:it` trên Ubuntu (commit `f883da5`), **48 test đạt, 2 bỏ qua** (AC-17 và AC-31 chỉ áp dụng cho Odoo 20 nên bỏ qua trên Odoo 18). MC là người dùng bấm hộp xác nhận thật trong Claude Code.
 
 | AC | Kết quả | Bằng chứng |
 |---|---|---|
@@ -171,6 +171,25 @@ Claude Code trên terminal Windows, server `odoo-test-ubuntu`, user `mla_approve
 | Chatter | Đứng tên người duyệt |
 
 Cùng phiên, AI duyệt tổng cộng 27 phiếu, chia 2 lô 20 + 7 đúng giới hạn 20 thay đổi (BR-17). 24 phiếu dư là phiếu chờ do IT để lại trong `ocm_mla` (xem G-05).
+
+### Rà soát lần 2 (05/12/2026, sau khi viết biên bản)
+
+Gemini (model `xhigh`) hết hạn mức, nên một agent Claude mới, không biết các kết luận trước, rà độc lập toàn bộ PR #3 trên bản xuất sạch key. Agent không tìm thấy cách nào để ghi mà không qua hộp xác nhận, gọi ngoài allowlist hay làm lộ key. Agent nêu 10 điểm nhỏ hơn. Claude kiểm từng điểm trên code và sửa cả 10 (commit `ea39ff9`):
+
+| # | Vấn đề | Xử lý |
+|---|---|---|
+| R-20 | Hộp làm tròn số còn 3 chữ số thập phân: ghi `0.0004` mà hộp hiện "0" | Hiện đủ mọi chữ số |
+| R-21 | Ký tự điều khiển C1, ký tự đảo chiều chữ (bidi), ký tự không độ rộng và dấu `"` trong giá trị có thể làm hộp hiện sai; 2.000 khoảng trắng đẩy phần đổi stage ra khỏi màn hình | Bỏ các ký tự đó, thoát dấu `"`, chuỗi khoảng trắng dài hiện thành `[N×␠]` |
+| R-22 | Method mở wizard (trả về `ir.actions.act_window`) bị báo "xong" và vẫn đăng ghi chú chatter | Báo lỗi `NeedsOdooScreen`, không đăng ghi chú, dừng lô |
+| R-23 | Ngày giờ trong hộp là UTC nhưng không ghi rõ | Thêm "(UTC)" |
+| R-24 | Nhật ký chỉ ghi sau khi chạy xong; tiến trình chết giữa chừng thì Odoo đã đổi mà nhật ký không có dòng nào | Ghi một dòng `phase: before-run` ngay khi người dùng đồng ý |
+| R-25 | Lệnh gọi sau khi đồng ý không có giới hạn thời gian | Giới hạn 60 giây mỗi lệnh; quá giờ thì báo không chắc đã ghi hay chưa, bảo kiểm tra trong Odoo |
+| R-26 | Allowlist cho khai `update` (ghi trường không qua kiểm tra) và `web_save_multi` | Đưa vào danh sách cấm |
+| R-27 | `ssh-tunnel.mjs` dùng lại bất kỳ chương trình nào đang nghe ở cổng cục bộ, có thể lộ API key | Chỉ dùng lại khi cổng trả lời như Odoo, nếu không thì dừng. Thử thật: cổng của chương trình khác → mã thoát 1; cổng đường hầm Odoo có sẵn → dùng lại |
+| R-28 | Wrapper bị giết cứng thì ssh còn chạy và giữ cổng | Thêm tiến trình canh. Thử thật trên Windows: `taskkill /F` wrapper → ssh, server và tiến trình canh đều tắt trong 5 giây |
+| R-29 | Máy không có `ssh` thì wrapper sập | Bắt lỗi; server vẫn khởi động và báo không kết nối được Odoo |
+
+Sau khi sửa: **160 UT** và **48 IT** đạt (2 bỏ qua như trên). Test AC-29 kiểm thêm dòng nhật ký `before-run`.
 
 ### Khoảng trống v2
 

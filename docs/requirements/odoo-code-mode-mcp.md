@@ -181,6 +181,11 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
   - cùng một trường đổi hai lần thì hộp hiện sai giá trị cũ ở lần hai;
   - hủy tool call sau khi đồng ý chưa dừng các thay đổi còn lại;
   - ô lý do không có nháp vẫn gửi `default: ""` trái với `minLength: 1`.
+- 05/12/2026: **rà soát lần 2** (agent Claude độc lập, vì Gemini hết hạn mức), chi tiết R-20..R-29 ở biên bản nghiệm thu. Lệch so với bản ký:
+  - BR-18: số trong hộp hiện đủ chữ số; ngày giờ ghi "(UTC)"; ký tự ẩn hoặc đảo chiều bị bỏ.
+  - BR-21: method trả về wizard (`ir.actions.act_window`) bị coi là chưa xong và làm dừng lô; mỗi lệnh sau khi đồng ý có giới hạn 60 giây.
+  - BR-23: thêm một dòng nhật ký ngay khi người dùng đồng ý, trước lệnh ghi đầu tiên.
+  - BR-15: không khai được `update`, `web_save_multi`.
 
 ## 11. Hỗ trợ Odoo 20 (04/12/2026)
 
