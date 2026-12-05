@@ -222,6 +222,7 @@ npm test               # unit tests against a fake Odoo (both protocols)
 npm run seed           # Odoo 18 in Docker + demo data + one user per role
 npm run seed:20        # the same for Odoo 20
 npm run test:it        # integration tests against every seeded Odoo
+npm run seed:mla -- <path>/multi_level_approval   # database ocm_mla for the write tests
 ```
 
 | Test Odoo | URL | Keys (ignored by git) | Claude Desktop |
@@ -231,9 +232,11 @@ npm run test:it        # integration tests against every seeded Odoo
 
 Both keep their data in a Docker volume, and `npm run seed` can be run again safely. The same integration tests run on each seeded version; a version without keys is skipped.
 
+When the test Odoo runs on another machine and listens only on its own `127.0.0.1`, start the server through [`scripts/ssh-tunnel.mjs`](scripts/ssh-tunnel.mjs) (command `node`, that script as argument, plus `OCM_SSH_HOST`, `OCM_SSH_LOCAL_PORT` and `ODOO_URL=http://127.0.0.1:<local port>`): it opens an SSH tunnel for as long as the server runs, without opening any port on the network.
+
 | Path | Contents |
 |---|---|
-| `src/` | `server.ts` (MCP tools), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `dialect.ts` (Odoo 20 mapping), `odoo-client.ts` (JSON-RPC and JSON-2), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts` |
+| `src/` | `server.ts` (entry point), `mcp.ts` (MCP tools, confirmation dialog), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `writes.ts` (allowlist, queued changes, dialog, running), `dialect.ts` (Odoo 20 mapping), `odoo-client.ts` (JSON-RPC and JSON-2), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts` |
 | `docs/guide/` | User and admin guide in Vietnamese: tutorial, how-to guides, reference, explanations |
 | `docs/requirements/` | Business rules, acceptance scenarios, screen mockup and acceptance report |
 | `docs/context-brief.md` | The Odoo 18 and 20 behaviour the code relies on, cited from source |
