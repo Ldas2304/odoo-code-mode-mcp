@@ -257,6 +257,6 @@ AC-21..AC-24 và AC-33 chạy trên cả Odoo 18 và Odoo 20, trừ phần `mla.
 
 ### 12.7 Câu hỏi còn mở
 
-- **Q-14** Claude Desktop có hiện hộp elicitation không, và ô lý do có điền sẵn được không. Chờ người dùng thử `scripts/elicitation-probe.mjs`. Nếu không: người dùng Desktop chỉ đọc được, muốn ghi thì dùng Claude Code; hoặc chờ bản HTTP và client khác. **Ảnh hưởng tới cách triển khai, không ảnh hưởng tới code.**
-- **Q-15** Có ghi thêm một dòng vào chatter của bản ghi, ví dụ "Thực hiện qua trợ lý AI", để người khác trong Odoo biết thao tác đi qua AI không? Claude đề xuất **có**: v1 không có nhật ký tập trung, chatter là chỗ duy nhất cả công ty cùng thấy. Cái giá là thêm một lệnh `message_post` sau mỗi thay đổi, và user cần quyền đăng ghi chú trên bản ghi đó.
-- **Q-16** Cài thêm app CRM và Dự án vào Odoo thử (18 và 20) để chạy AC-24 và AC-33. Claude đề xuất **có**, không ảnh hưởng tới dữ liệu demo đang dùng cho D-1..D-5.
+- **Q-14** (người dùng trả lời 05/12/2026: "q14 có nhé"; chờ kết quả JSON của `probe_reason` để biết ô lý do có điền sẵn không) Claude Desktop có hiện hộp elicitation không, và ô lý do có điền sẵn được không. Chờ người dùng thử `scripts/elicitation-probe.mjs`. Nếu không: người dùng Desktop chỉ đọc được, muốn ghi thì dùng Claude Code; hoặc chờ bản HTTP và client khác. **Ảnh hưởng tới cách triển khai, không ảnh hưởng tới code.**
+- **Q-15** (chốt 05/12/2026: **có**) Có ghi thêm một dòng vào chatter của bản ghi, ví dụ "Thực hiện qua trợ lý AI", để người khác trong Odoo biết thao tác đi qua AI không? Claude đề xuất **có**: v1 không có nhật ký tập trung, chatter là chỗ duy nhất cả công ty cùng thấy. Cái giá là thêm một lệnh `message_post` sau mỗi thay đổi, và user cần quyền đăng ghi chú trên bản ghi đó.
+- **Q-16** (chốt 05/12/2026: **có**) Cài thêm app CRM và Dự án vào Odoo thử (18 và 20) để chạy AC-24 và AC-33. Claude đề xuất **có**, không ảnh hưởng tới dữ liệu demo đang dùng cho D-1..D-5.
