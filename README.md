@@ -4,6 +4,7 @@
 
 **Ask your Odoo 18 and 20 questions in plain language. Get numbers you can check.**
 
+[![CI](https://github.com/Ldas2304/odoo-code-mode-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Ldas2304/odoo-code-mode-mcp/actions/workflows/ci.yml)
 [![Odoo 18 | 20](https://img.shields.io/badge/Odoo-18.0%20%7C%2020.0-714B67)](https://www.odoo.com)
 [![MCP](https://img.shields.io/badge/MCP-stdio-black)](https://modelcontextprotocol.io)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org)
