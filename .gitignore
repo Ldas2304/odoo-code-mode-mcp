@@ -8,3 +8,4 @@ coverage/
 # test database secrets
 test/odoo/.keys.json
 test/odoo/.mla-key.json
+test/odoo20/.keys.json

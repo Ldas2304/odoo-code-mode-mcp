@@ -9,6 +9,8 @@ export interface FieldSpec {
   store: boolean;
   required?: true;
   help?: string;
+  /** Default aggregate in read_group, e.g. "sum" (fields_get `aggregator`, Odoo 18 and 20). */
+  aggregator?: string;
 }
 
 export interface ModelSpec {
@@ -36,7 +38,7 @@ export const READ_METHODS = [
   'search', 'search_read', 'search_count', 'read', 'read_group', 'fields_get', 'name_search',
 ] as const;
 
-const FIELD_ATTRIBUTES = ['type', 'string', 'relation', 'selection', 'store', 'required', 'help'];
+const FIELD_ATTRIBUTES = ['type', 'string', 'relation', 'selection', 'store', 'required', 'help', 'aggregator'];
 const HELP_MAX = 200;
 const CONCURRENCY = 8;
 
@@ -58,6 +60,7 @@ export function compactFields(model: string, raw: Record<string, Record<string, 
     if (relation) spec.relation = relation;
     if (Array.isArray(f.selection) && f.selection.length) spec.selection = f.selection as [string, string][];
     if (f.required) spec.required = true;
+    if (typeof f.aggregator === 'string' && f.aggregator) spec.aggregator = f.aggregator;
     if (typeof f.help === 'string' && f.help) {
       spec.help = f.help.length > HELP_MAX ? `${f.help.slice(0, HELP_MAX)}…` : f.help;
     }
@@ -89,11 +92,11 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
  * read `ir.model` itself (addons/base/security/ir.model.access.csv:18).
  */
 export async function buildSpec(client: OdooClient, hidden: HiddenList, user: UserInfo, version: string): Promise<Spec> {
-  const available = (await client.executeKw('ir.model', 'get_available_models', [])) as { model: string; display_name: string }[];
+  const available = (await client.call('ir.model', 'get_available_models')) as { model: string; display_name: string }[];
   const visible = available.filter((m) => !isHiddenModel(hidden, m.model)).sort((a, b) => a.model.localeCompare(b.model));
   const models = await mapLimit(visible, CONCURRENCY, async (m): Promise<ModelSpec | null> => {
     try {
-      const raw = (await client.executeKw(m.model, 'fields_get', [], { attributes: FIELD_ATTRIBUTES })) as Record<string, Record<string, unknown>>;
+      const raw = (await client.call(m.model, 'fields_get', { attributes: FIELD_ATTRIBUTES })) as Record<string, Record<string, unknown>>;
       return { model: m.model, name: m.display_name, fields: compactFields(m.model, raw, hidden) };
     } catch {
       return null; // a model that refuses fields_get is left out rather than failing the whole spec

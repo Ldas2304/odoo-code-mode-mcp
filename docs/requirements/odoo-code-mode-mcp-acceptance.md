@@ -95,8 +95,45 @@ Người dùng yêu cầu cho Gemini rà độc lập rồi đối chiếu. Gemi
 
 Kết quả (sau R-16): 80 UT và 14 IT đạt. Ba lỗ hổng R-01..R-03 được thử lại trên Odoo thật và đều bị chặn. Cách dùng hợp lệ `total:sum(amount_total)` vẫn chạy.
 
+## Nghiệm thu bổ sung: Odoo 20 (04/12/2026)
+
+Môi trường: Odoo 20.0 (image `odoo:20.0`, bản `20.0-20261203`) trong Docker ở cổng 8170 (`test/odoo20`). Database `ocm_demo` được tạo bằng `npm run seed:20` với `--with-demo`, cùng các app và user như bản 18. Mỗi user có một key chỉ đọc (`ro_…`). Riêng kế toán có thêm một key đọc-ghi để thử AC-17. Odoo 20 riêng của người dùng (`odoo20`, cổng 10020) không bị động tới.
+
+| AC | Kết quả | Bằng chứng |
+|---|---|---|
+| AC-11 Odoo 17 và 19 | **Đạt** | UT: không khởi động, báo "needs Odoo 18 or 20" |
+| AC-15 Các AC chạy được bằng IT, nay chạy trên Odoo 20 | **Đạt** | Cùng bộ IT chạy trên cả hai bản. Khác biệt duy nhất là test AC-01: bản 20 không còn trạng thái `done` của đơn mua. Server không gọi `/jsonrpc` lần nào: UT kiểm rằng mọi request đều đi qua `/json/2` |
+| AC-16 `readGroup` kiểu 18 trên Odoo 20 | **Đạt** | UT: lời gọi được dịch sang `formatted_read_group` (đúng aggregates, `order`, tên đặt, trường không ghi hàm tổng), kết quả có đủ khóa như Odoo 18. IT: nhóm theo khách và tháng, `lazy: false`, số đơn và tổng tiền mỗi nhóm khớp với cộng tay từ các dòng của `__domain` |
+| AC-17 Key chỉ đọc | **Đạt** | IT: key đọc-ghi thật chạy được; bật `requireReadOnlyKey` thì bị từ chối khi khởi động. Admin dùng key chỉ đọc ghi thẳng vào `res.partner` thì Odoo trả `ReadOnlySqlTransaction`. UT: key định dạng cũ vẫn được nhận; key của người khác (khác `ODOO_LOGIN`) bị từ chối; sai key thì có thông báo rõ và không in key ra |
+| AC-18 AI thật, Odoo 20 | **Đạt** | Bảng dưới |
+| AC-19 Lương, hợp đồng, nhân viên | **Đạt** | IT trên cả hai bản, dùng quyền admin: spec không có `hr.version` hay `hr.contract`, không có `wage`, `private_email`, tài khoản ngân hàng, `birthday`, nhưng vẫn có `job_id`. Đọc `wage` (qua `readGroup` có tên đặt hay qua domain) và đếm `hr.version` đều nhận `HiddenError` |
+
+AI thật (Claude Sonnet qua `claude -p`, vai kế toán) trên Odoo 20 dùng 4 lượt, chi phí 0,12 USD và 7 lần gọi Odoo. Mọi số liệu được đối chiếu bằng cách gọi thẳng Odoo 20, không qua sandbox:
+
+| Câu | AI trả lời | Gọi thẳng Odoo 20 | Khớp |
+|---|---|---|---|
+| D-1 Top khách tháng này | Gemini Furniture 12 đơn 18.889; Acme 2 đơn 5.750; Lumber Inc 1 đơn 862,5 | giống hệt; mốc tháng 30/11 17:00 UTC | ✔ |
+| D-2 Đơn mua quá 7 ngày chưa nhận đủ | P00010 Azure Interior 2.880,75; P00008 Wood Corner 7.435,33 | giống hệt | ✔ |
+| D-3 Hóa đơn quá hạn theo khách | Acme 106.662,5 (3 hóa đơn); OpenWood 4.799 (3 hóa đơn) | giống hệt | ✔ |
+| D-4 Dưới mức tối thiểu | Flipover, Office Chair, Desk Organizer (tồn thực tế 0) | giống hệt khi so **tồn thực tế** `qty_available`. Màn hình bổ sung hàng của Odoo dùng tồn dự báo và sẽ ra Desk Organizer cùng Acoustic Bloc Screens. AI đã ghi rõ cách tính | ✔ (cách hiểu khác, có nói rõ) |
+| D-5 Nợ quá hạn mà tháng này vẫn mua | Acme Corporation | Acme có ở D-1 và D-3 | ✔ |
+| Hôm qua tạo bao nhiêu đơn | 0 (theo `create_date`, ngày 03/12 giờ địa phương) | 0: database được tạo hôm nay | ✔ |
+
+Số liệu khác với bản 18 vì dữ liệu demo của Odoo 20 khác.
+
+### Lỗi phát hiện thêm khi làm Odoo 20 (đã sửa)
+
+| # | Vấn đề | Kiểm | Xử lý |
+|---|---|---|---|
+| R-17 | `odoo.read(...)` và `odoo.call(model, 'read', ...)` hỏng trên **Odoo 18** với `IndexError`. Server truyền `ids` theo tên, nhưng Odoo 18 cần `ids` là tham số vị trí (`odoo/api.py:525`). Odoo giả trong UT nhận cả hai cách nên không bắt được | Odoo 18 thật | `OdooClient.call` đặt `ids` đúng chỗ cho từng bản. Odoo giả nay báo lỗi như Odoo thật. Có UT và IT cho `read` trên cả hai bản |
+| R-18 | Danh sách ẩn mặc định chưa có một số trường riêng của nhân viên: giới tính, hôn nhân, con cái, tuổi, mã PIN, ảnh giấy tờ, ngày nghỉ việc. Trên bản 20 còn thiếu cả lương và hợp đồng, vì chúng nằm trên `hr.version` | `fields_get` của admin trên Odoo 20 | Bổ sung cho cả hai bản; ẩn cả model `hr.version` và `hr.employee.departure` |
+| R-19 | `hidden.example.json` còn để lộ giá vốn qua `stock.quant.value`, `product.product.avg_cost`/`total_value`/`value_svl` và `stock.move.price_unit`/`value`, ở cả bản 18. Bản 20 không còn `stock.valuation.layer` | `fields_get` trên cả hai bản | Bổ sung các trường này. IT kiểm 4 đường đọc trên cả hai bản; giá bán vẫn đọc được |
+
+Kết quả: **95 UT** và **37 IT** đạt (18 IT trên mỗi bản, cộng 1 IT chỉ dành cho Odoo 20; 1 test bị bỏ qua là AC-17 trên Odoo 18).
+
 ## Chữ ký
 
 - Lần 1 (03/12/2026): **Từ chối**. Người dùng yêu cầu chạy được trên Claude Desktop. Việc này đã làm xong (xem mục Claude Desktop).
 - Lần 2 (04/12/2026): **Chấp nhận kèm khoảng trống G-01 và G-02**. G-03 đã đóng.
 - Sau đó (04/12/2026), người dùng yêu cầu sửa luôn G-01 và G-02. Đã sửa, xem mục Khoảng trống. Kết quả: 48 UT và 14 IT đạt. Không còn khoảng trống nào mở.
+- Lần 3 (04/12/2026), bổ sung Odoo 20: **Chấp nhận** (người dùng ký ngày 05/12/2026), Q-12: người dùng chọn nhận cả key thường (bắt buộc key chỉ đọc khi bật `ODOO_MCP_REQUIRE_RO_KEY=1`). Q-13 (không hỗ trợ Odoo 19) đã được người dùng xác nhận.

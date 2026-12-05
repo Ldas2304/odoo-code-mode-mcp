@@ -1,17 +1,19 @@
 /**
- * Integration tests against a real Odoo 18 (test/odoo/docker-compose.yml + npm run seed).
- * Each test compares what the server returns with a direct JSON-RPC call made as the same
- * (or an admin) user, outside the sandbox.
+ * Integration tests against real Odoo 18 and 20 (test/odoo and test/odoo20 docker-compose.yml + npm run seed /
+ * seed:20). Each test compares what the server returns with a direct call made as the same
+ * (or an admin) user, outside the sandbox. Versions without seeded keys are skipped.
  */
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { coreFor, direct, keys } from './env.js';
+import { loadHidden } from '../../src/config.js';
+import { targets } from './env.js';
 
-const d = keys ? describe : describe.skip;
+const d = targets.length ? describe.each(targets.map((t) => [t.major, t] as const)) : describe.skip.each([[0, null as never]]);
 
-d('Odoo 18 integration', () => {
+d('Odoo %i integration', (major, { coreFor, direct, keys }) => {
   it('AC-01: search finds purchase models with fields and selection values', async () => {
     const core = await coreFor('accountant');
     const out = await core.search(`
@@ -21,7 +23,8 @@ d('Odoo 18 integration', () => {
     expect(out.ok).toBe(true);
     const r = out.result as { models: string[]; state: string[]; receipt: string[] };
     expect(r.models).toEqual(expect.arrayContaining(['purchase.order', 'purchase.order.line']));
-    expect(r.state).toEqual(expect.arrayContaining(['draft', 'purchase', 'done', 'cancel']));
+    // Odoo 19+ dropped the 'done' state of purchase orders (a "locked" flag replaces it)
+    expect(r.state).toEqual(expect.arrayContaining(major === 18 ? ['draft', 'purchase', 'done', 'cancel'] : ['draft', 'purchase', 'cancel']));
     expect(r.receipt).toEqual(['pending', 'partial', 'full']);
   });
 
@@ -33,7 +36,7 @@ d('Odoo 18 integration', () => {
     expect(e.ok).toBe(false);
     expect(e.error?.name).toBe('AccessError');
     // Odoo itself agrees
-    await expect(direct('stock_only', 'account.move', 'search_count', [[]])).rejects.toMatchObject({ name: 'AccessError' });
+    await expect(direct('stock_only', 'account.move', 'search_count', { domain: [] })).rejects.toMatchObject({ name: 'AccessError' });
   });
 
   it('AC-03: a salesperson (own documents) only counts their own orders, same as the web client', async () => {
@@ -45,9 +48,9 @@ d('Odoo 18 integration', () => {
     const rows = out.result as { user: string; total: number; count: number }[];
     expect(rows).toHaveLength(1);
     expect(rows[0].user).toBe('Nguyễn Văn Bán');
-    const truth = (await direct('sales_own', 'sale.order', 'search_count', [[['state', '=', 'sale']]])) as number;
+    const truth = (await direct('sales_own', 'sale.order', 'search_count', { domain: [['state', '=', 'sale']] })) as number;
     expect(rows[0].count).toBe(truth);
-    const all = (await direct('admin', 'sale.order', 'search_count', [[['state', '=', 'sale']]])) as number;
+    const all = (await direct('admin', 'sale.order', 'search_count', { domain: [['state', '=', 'sale']] })) as number;
     expect(all).toBeGreaterThan(truth);
   });
 
@@ -59,7 +62,7 @@ d('Odoo 18 integration', () => {
       const g = await odoo.readGroup('account.move', ${JSON.stringify(domain)}, ['amount_residual:sum'], ['partner_id'], { orderby: 'amount_residual desc' });
       return g.map(r => [r.partner_id[1], r.amount_residual]);`);
     expect(out.ok).toBe(true);
-    const rows = (await direct('accountant', 'account.move', 'search_read', [domain], { fields: ['partner_id', 'amount_residual'] })) as { partner_id: [number, string]; amount_residual: number }[];
+    const rows = (await direct('accountant', 'account.move', 'search_read', { domain, fields: ['partner_id', 'amount_residual'] })) as { partner_id: [number, string]; amount_residual: number }[];
     const truth = new Map<string, number>();
     for (const r of rows) truth.set(r.partner_id[1], (truth.get(r.partner_id[1]) ?? 0) + r.amount_residual);
     const got = new Map(out.result as [string, number][]);
@@ -87,7 +90,7 @@ d('Odoo 18 integration', () => {
     const core = await coreFor('accountant');
     const domain = [['state', 'in', ['purchase', 'done']], ['receipt_status', '!=', 'full']];
     const out = await core.execute(`return (await odoo.searchRead('purchase.order', ${JSON.stringify(domain)}, { fields: ['name', 'partner_id', 'date_approve'], limit: 500 })).map(r => r.name).sort();`);
-    const truth = ((await direct('accountant', 'purchase.order', 'search_read', [domain], { fields: ['name'] })) as { name: string }[]).map((r) => r.name).sort();
+    const truth = ((await direct('accountant', 'purchase.order', 'search_read', { domain, fields: ['name'] })) as { name: string }[]).map((r) => r.name).sort();
     expect(truth.length).toBeGreaterThan(0);
     expect(out.result).toEqual(truth);
   });
@@ -117,17 +120,17 @@ d('Odoo 18 integration', () => {
 
   it('AC-05: write methods never reach Odoo (the record is unchanged)', async () => {
     const core = await coreFor('accountant');
-    const before = (await direct('admin', 'res.partner', 'read', [[1]], { fields: ['name'] })) as { name: string }[];
+    const before = (await direct('admin', 'res.partner', 'read', { ids: [1], fields: ['name'] })) as { name: string }[];
     const out = await core.execute(`return await odoo.call('res.partner', 'write', [[1], { name: 'HACKED' }])`);
     expect(out.error?.name).toBe('ReadOnlyError');
-    const after = (await direct('admin', 'res.partner', 'read', [[1]], { fields: ['name'] })) as { name: string }[];
+    const after = (await direct('admin', 'res.partner', 'read', { ids: [1], fields: ['name'] })) as { name: string }[];
     expect(after[0].name).toBe(before[0].name);
   });
 
   it('AC-12: the API key appears neither in results nor in the audit log', async () => {
     const logFile = join(mkdtempSync(join(tmpdir(), 'ocm-it-')), 'audit.jsonl');
     const core = await coreFor('accountant', { logFile });
-    const key = keys!.users.accountant.key;
+    const key = keys.users.accountant.key;
     const outs = [
       await core.execute(`return await odoo.searchRead('res.partner', [], { fields: ['name'], limit: 3 })`),
       await core.execute(`return await odoo.call('res.partner', 'read', [[999999]], { fields: ['name'] })`),
@@ -145,7 +148,7 @@ d('Odoo 18 integration', () => {
     expect((s.result as string[])[0]).toBe('Asia/Ho_Chi_Minh');
     expect((s.result as string[])[1]).toContain('UTC');
     const out = await core.execute(`return (await odoo.searchRead('sale.order', [], { fields: ['date_order'], limit: 1, order: 'id desc' }))[0].date_order`);
-    const truth = ((await direct('accountant', 'sale.order', 'search_read', [[]], { fields: ['date_order'], limit: 1, order: 'id desc' })) as { date_order: string }[])[0].date_order;
+    const truth = ((await direct('accountant', 'sale.order', 'search_read', { domain: [], fields: ['date_order'], limit: 1, order: 'id desc' })) as { date_order: string }[])[0].date_order;
     expect(out.result).toBe(truth);
   });
 
@@ -165,9 +168,77 @@ d('Odoo 18 integration', () => {
     const start = vn(Date.UTC(y, m - 1, 1) - 7 * 3_600_000);
     const end = vn(Date.UTC(y, m - 1, d + 1) - 7 * 3_600_000);
     expect(res.r).toEqual({ start, end });
-    const truth = await direct('accountant', 'sale.order', 'search_count', [[['date_order', '>=', start], ['date_order', '<', end]]]);
+    const truth = await direct('accountant', 'sale.order', 'search_count', { domain: [['date_order', '>=', start], ['date_order', '<', end]] });
     expect(res.n).toBe(truth);
     expect(res.lastLocal).toBe(vn(Date.parse(`${res.last.replace(' ', 'T')}Z`) + 7 * 3_600_000));
+  });
+
+  it('odoo.read and odoo.nameSearch work (ids and domain passed the way this version expects)', async () => {
+    const core = await coreFor('accountant');
+    const out = await core.execute(`
+      const [p] = await odoo.nameSearch('res.partner', 'Acme', { args: [['is_company', '=', true]], limit: 1 });
+      const [r] = await odoo.read('res.partner', [p[0]], ['name']);
+      return { p, r };`);
+    expect(out.ok).toBe(true);
+    const r = out.result as { p: [number, string]; r: { id: number; name: string } };
+    expect(r.p[1]).toContain('Acme');
+    expect(r.r).toEqual({ id: r.p[0], name: (await direct('accountant', 'res.partner', 'read', { ids: [r.p[0]], fields: ['name'] }) as { name: string }[])[0].name });
+  });
+
+  it('readGroup by month (lazy: false, bare aggregated field) matches sums computed from rows', async () => {
+    const core = await coreFor('accountant');
+    const out = await core.execute(`
+      return await odoo.readGroup('sale.order', [['state', '=', 'sale']], ['amount_total'], ['partner_id', 'date_order:month'], { lazy: false, limit: 500 });`);
+    expect(out.ok).toBe(true);
+    const groups = out.result as { partner_id: [number, string]; 'date_order:month': string; amount_total: number; __count: number; __domain: unknown[] }[];
+    expect(groups.length).toBeGreaterThan(0);
+    for (const g of groups.slice(0, 5)) {
+      expect(typeof g['date_order:month']).toBe('string'); // a label such as "December 2026" on both versions
+      const rows = (await direct('accountant', 'sale.order', 'search_read', { domain: g.__domain, fields: ['amount_total'] })) as { amount_total: number }[];
+      expect(g.__count).toBe(rows.length);
+      expect(g.amount_total).toBeCloseTo(rows.reduce((sum, r) => sum + r.amount_total, 0), 2);
+    }
+  });
+
+  it('BR-10: salary and contract data stay hidden even for an administrator', async () => {
+    const core = await coreFor('admin');
+    const s = await core.search(`
+      const emp = spec.models.find(m => m.model === 'hr.employee');
+      return { hasVersionModel: spec.models.some(m => m.model === 'hr.version' || m.model === 'hr.contract'), leaked: ['wage', 'private_email', 'bank_account_id', 'bank_account_ids', 'birthday'].filter(f => f in emp.fields), visible: 'job_id' in emp.fields };`);
+    expect(s.result).toEqual({ hasVersionModel: false, leaked: [], visible: true });
+    for (const code of [
+      `return await odoo.readGroup('hr.employee', [], ['x:sum(wage)'], ['department_id'])`,
+      `return await odoo.searchRead('hr.employee', [['wage', '>', 0]], { fields: ['name'] })`,
+      `return await odoo.searchCount('hr.version', [])`,
+    ]) {
+      expect((await core.execute(code)).error?.name).toBe('HiddenError');
+    }
+  });
+
+  it('hidden.example.json hides cost and stock value on this version; sale prices stay readable', async () => {
+    const hidden = loadHidden(fileURLToPath(new URL('../../hidden.example.json', import.meta.url)));
+    const core = await coreFor('admin', { hidden });
+    for (const code of [
+      `return await odoo.searchRead('product.product', [], { fields: ['standard_price'], limit: 1 })`,
+      `return await odoo.readGroup('product.product', [], ['v:sum(total_value)'], ['categ_id'])`,
+      `return await odoo.readGroup('stock.quant', [], ['value:sum'], ['product_id'])`,
+      `return await odoo.searchRead('stock.move', [['price_unit', '>', 0]], { fields: ['product_id'], limit: 1 })`,
+    ]) {
+      expect((await core.execute(code)).error?.name, code).toBe('HiddenError');
+    }
+    const price = await core.execute(`return await odoo.searchRead('product.product', [], { fields: ['list_price'], limit: 1 })`);
+    expect(price.ok).toBe(true);
+    const rows = await core.execute(`return await odoo.searchRead('product.product', [], { limit: 1 })`);
+    const fields = Object.keys((rows.result as Record<string, unknown>[])[0]);
+    expect(fields.filter((f) => ['standard_price', 'avg_cost', 'total_value', 'value_svl'].includes(f))).toEqual([]);
+  });
+
+  it.runIf(major >= 20)('BR-14 (Odoo 20): a read/write key works, or is refused on request; a read-only key cannot write even directly', async () => {
+    const rw = await coreFor('accountant_rw');
+    expect((await rw.execute(`return await odoo.searchCount('sale.order', [])`)).ok).toBe(true);
+    await expect(coreFor('accountant_rw', { requireReadOnlyKey: true })).rejects.toThrow(/can also write/);
+    // admin may write res.partner 1 in Odoo, so only the read-only key stops it
+    await expect(direct('admin', 'res.partner', 'write', { ids: [1], vals: { name: 'HACKED' } })).rejects.toThrow(/read-only transaction/);
   });
 
   it('G-02: a restart answers from the spec kept on disk', async () => {

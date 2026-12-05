@@ -6,10 +6,14 @@ written to /tmp/keys.json (copied out by scripts/seed.sh).
 import json
 from datetime import timedelta
 
+import odoo
 from odoo import fields
 
 env = env  # noqa: F821  (provided by odoo shell)
 ref = env.ref
+# Odoo 19 renamed res.users.groups_id to group_ids; the same seed serves Odoo 18 and 20.
+GROUPS = 'group_ids' if 'group_ids' in env['res.users']._fields else 'groups_id'
+PORT = {18: 8169, 20: 8170}[odoo.release.version_info[0]]  # noqa: F821
 
 company_a = ref('base.main_company')
 company_b = env['res.company'].search([('name', '=', 'Chi nhánh Đà Nẵng')], limit=1) or env['res.company'].create({
@@ -20,7 +24,7 @@ def user(login, name, groups, companies=None):
     u = env['res.users'].with_context(no_reset_password=True).search([('login', '=', login)])
     vals = {
         'name': name, 'login': login, 'tz': 'Asia/Ho_Chi_Minh',
-        'groups_id': [(6, 0, [ref('base.group_user').id] + [ref(g).id for g in groups])],
+        GROUPS: [(6, 0, [ref('base.group_user').id] + [ref(g).id for g in groups])],
         'company_ids': [(6, 0, (companies or company_a).ids)], 'company_id': (companies or company_a)[0].id,
     }
     if u:
@@ -53,13 +57,25 @@ first_run and env['sale.order'].with_company(company_b).create({
     'order_line': [(0, 0, {'product_id': product.id, 'product_uom_qty': 1, 'price_unit': 5000})],
 })
 
-keys = {'url': 'http://127.0.0.1:8169', 'db': env.cr.dbname, 'users': {}}
+keys = {'url': f'http://127.0.0.1:{PORT}', 'db': env.cr.dbname, 'users': {}}
 # sudo() skips the per-group maximum duration (res_users.py _check_expiration_date): 30-day test keys
 expiration = fields.Datetime.now() + timedelta(days=30)
+
+
+def new_key(u, readonly=True):
+    keys_model = env['res.users.apikeys'].with_user(u).sudo()
+    if odoo.release.version_info[0] >= 20:
+        # Odoo 20: /json/2 needs scope 'rpc'; read-only keys ("ro_...") get a read-only cursor
+        return keys_model._generate('rpc', 'integration tests', expiration, readonly)
+    return keys_model._generate(None, 'integration tests', expiration)
+
+
+users['admin'] = ref('base.user_admin')
 for login, u in users.items():
-    keys['users'][login] = {'login': login, 'uid': u.id, 'key': env['res.users.apikeys'].with_user(u).sudo()._generate(None, 'integration tests', expiration)}
-admin = ref('base.user_admin')
-keys['users']['admin'] = {'login': admin.login, 'uid': admin.id, 'key': env['res.users.apikeys'].with_user(admin).sudo()._generate(None, 'integration tests', expiration)}
+    keys['users'][login] = {'login': u.login, 'uid': u.id, 'key': new_key(u)}
+if odoo.release.version_info[0] >= 20:
+    # a read/write key, to check that the server refuses it
+    keys['users']['accountant_rw'] = dict(keys['users']['accountant'], key=new_key(users['accountant'], readonly=False))
 env.cr.commit()
 with open('/tmp/keys.json', 'w') as f:
     json.dump(keys, f)

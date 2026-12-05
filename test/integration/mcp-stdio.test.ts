@@ -2,11 +2,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { describe, expect, it } from 'vitest';
-import { configFor, keys } from './env.js';
+import { targets } from './env.js';
 
-const d = keys ? describe : describe.skip;
+const d = targets.length ? describe.each(targets.map((t) => [t.major, t] as const)) : describe.skip.each([[0, null as never]]);
 
-d('MCP stdio (dist build)', () => {
+d('MCP stdio (dist build), Odoo %i', (_major, { configFor }) => {
   it('lists two read-only tools and answers search and execute', async () => {
     const c = configFor('accountant');
     const transport = new StdioClientTransport({

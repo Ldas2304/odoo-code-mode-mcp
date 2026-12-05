@@ -35,23 +35,39 @@ export interface Config {
   specCacheDir: string | null;
   /** After this long the spec is rebuilt in the background (G-02). */
   specTtlMs: number;
+  /** Odoo 20: refuse an API key that can also write (BR-14). Off by default (Q-12). */
+  requireReadOnlyKey?: boolean;
 }
 
 /**
- * Sensitive data hidden by default (Q-07). Odoo 18 names; models that are not
- * installed are simply absent. The administrator adds to it with ODOO_MCP_HIDDEN
- * (see loadHidden).
+ * Sensitive data hidden by default (Q-07), with the names of Odoo 18 and Odoo 20; names a
+ * database does not have are simply absent. The administrator adds to it with
+ * ODOO_MCP_HIDDEN (see loadHidden).
  */
 const PRIVATE_EMPLOYEE_FIELDS = [
-  'bank_account_id', 'identification_id', 'ssnid', 'passport_id', 'permit_no', 'visa_no',
-  'private_street', 'private_street2', 'private_city', 'private_zip', 'private_state_id',
-  'private_country_id', 'private_phone', 'private_email', 'birthday', 'place_of_birth',
-  'emergency_contact', 'emergency_phone', 'spouse_complete_name', 'spouse_birthdate',
-  'contract_id', 'contract_ids',
+  // identity, private address and family (hr/models/hr_employee.py @18, hr/models/hr_version.py @20)
+  'identification_id', 'ssnid', 'passport_id', 'passport_expiration_date', 'permit_no', 'visa_no',
+  'visa_expire', 'work_permit_expiration_date', 'private_street', 'private_street2', 'private_city',
+  'private_zip', 'private_state_id', 'private_country_id', 'private_phone', 'private_phone_sanitized',
+  'private_phone_formatted', 'private_email', 'birthday', 'age', 'place_of_birth', 'country_of_birth',
+  'sex', 'marital', 'children', 'spouse_complete_name', 'spouse_birthdate', 'emergency_contact',
+  'emergency_phone', 'emergency_phone_sanitized', 'emergency_phone_formatted', 'distance_home_work',
+  'km_home_work', 'additional_note', 'pin', 'id_card', 'driving_license', 'has_work_permit',
+  // bank accounts (18: bank_account_id; 20: bank_account_ids, primary_bank_account_id, salary_distribution)
+  'bank_account_id', 'bank_account_ids', 'primary_bank_account_id', 'employee_bank_account_ids', 'salary_distribution',
+  // contract and pay (18: hr.contract; 20: hr.version fields inherited by hr.employee)
+  'contract_id', 'contract_ids', 'wage', 'hourly_cost', 'contract_date_start', 'contract_date_end',
+  'first_contract_date', 'trial_date_end', 'fixed_term', 'structure_type_id', 'contract_template_id',
+  // departure (20)
+  'departure_id', 'departure_reason_id', 'departure_description', 'dismissal_date', 'departure_date',
 ];
 
 export const DEFAULT_HIDDEN: HiddenList = {
-  models: ['res.partner.bank', 'hr.contract', 'hr.payslip', 'hr.payslip.line', 'res.users.apikeys'],
+  models: [
+    'res.partner.bank', 'hr.contract', 'hr.payslip', 'hr.payslip.line', 'res.users.apikeys',
+    // Odoo 19+: contracts became employee versions; departures hold dismissal details
+    'hr.version', 'hr.employee.departure',
+  ],
   fields: {
     'res.partner': ['bank_ids'],
     'hr.employee': PRIVATE_EMPLOYEE_FIELDS,
@@ -146,5 +162,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logDomains: env.ODOO_MCP_LOG_DOMAINS === '1',
     specCacheDir: specCache === 'off' ? null : specCache || join(homedir(), '.odoo-code-mode-mcp', 'spec-cache'),
     specTtlMs: intEnv(env, 'ODOO_MCP_SPEC_TTL_MIN', 60) * 60_000,
+    requireReadOnlyKey: env.ODOO_MCP_REQUIRE_RO_KEY === '1',
   };
 }

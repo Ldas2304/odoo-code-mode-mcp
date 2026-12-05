@@ -1,0 +1,30 @@
+# Test Odoo 20 for integration tests (fictional demo data only). Same seed as test/odoo.
+#   npm run seed:20       -> database ocm_demo, users and API keys (test/odoo20/.keys.json)
+#   npm run test:it:20
+#   docker compose -f test/odoo20/docker-compose.yml down -v
+name: ocm-odoo20
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: odoo
+      POSTGRES_DB: postgres
+    volumes:
+      - ocm20-db:/var/lib/postgresql/data
+  odoo:
+    image: odoo:20.0
+    depends_on: [db]
+    ports:
+      - "127.0.0.1:8170:8069"
+    environment:
+      HOST: db
+      USER: odoo
+      PASSWORD: odoo
+    volumes:
+      - ../odoo:/mnt/seed:ro
+    restart: unless-stopped
+
+volumes:
+  ocm20-db:
