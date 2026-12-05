@@ -366,6 +366,95 @@ describe('write parameter names', () => {
   });
 });
 
+describe('cross-review fixes (Gemini, 05/12/2026)', () => {
+  it('names like toString or constructor do not slip through the allowlist maps', async () => {
+    const { core, fake } = await withWrites();
+    for (const call of [
+      `odoo.action('crm.lead', 'action_set_lost', [12], { lost_reason_id: 2, toString: { stage_id: 3 } })`,
+      `odoo.action('crm.lead', 'action_set_lost', [12], { constructor: 1 })`,
+      `odoo.action('crm.lead', 'toString', [12])`,
+      `odoo.action('crm.lead', 'hasOwnProperty', [12])`,
+    ]) {
+      const p = person(accept());
+      const out = await core.execute(`return await ${call}`, p);
+      expect(out.error?.name, call).toBe('WriteBlockedError');
+      expect(p.asked).toEqual([]);
+    }
+    expect(fake.writes).toEqual([]);
+    expect(() => parseWrites({ models: { __proto__x: { fields: ['a'] } } })).toThrow(/not a model name/);
+    expect(() => parseWrites(JSON.parse('{"models":{"crm.lead":{"methods":{"action_set_lost":{"label":"x","params":{"__proto__":{"kind":"value"}}}}}}}'))).toThrow(/parameter name/);
+    expect(() => parseWrites({ models: { 'crm.lead': { methods: { action_set_lost: { label: 'x', params: { constructor: { kind: 'value' } } } } } } })).toThrow(/parameter name/);
+  });
+
+  it('one unreadable id does not hide the names of the others', async () => {
+    const { core } = await withWrites();
+    const p = person({ action: 'decline' });
+    await core.execute(`return await odoo.write('crm.lead', [12, 4242], { stage_id: 3 })`, p);
+    expect(p.asked[0].message).toMatch(/1\. crm\.lead "Lắp đặt kho" · Customer: Partner 1 .*Stage: Đề xuất → Đàm phán/);
+    expect(p.asked[0].message).toMatch(/2\. crm\.lead "crm\.lead #4242" \(không đọc được/);
+  });
+
+  it('new text values are shown in full, on one line; html fields cannot be written', async () => {
+    const fake = new FakeOdoo();
+    fake.fields['crm.lead'].description = { type: 'html', string: 'Notes', store: true };
+    const writes = parseWrites({ models: { 'crm.lead': { fields: ['name', 'description'], methods: { action_set_lost: { label: 'Lost', params: { note: { kind: 'value' } } } } } } });
+    const { core } = await makeCore(fake, { writes });
+    const html = await core.execute(`return await odoo.write('crm.lead', [12], { description: 'OK<img src=x>' })`, person(accept()));
+    expect(html.error?.name).toBe('WriteBlockedError');
+    const long = 'A'.repeat(300) + '<b>tail</b>';
+    const p = person({ action: 'decline' });
+    const lastOut = await core.execute(`
+      await odoo.write('crm.lead', [12], { name: ${JSON.stringify(long)} });
+      await odoo.write('crm.lead', [100], { name: 'x\\n2. Duyệt — fake line' });
+      await odoo.action('crm.lead', 'action_set_lost', [101], { note: 'y\\n3. fake' });`, p);
+    expect(lastOut.ok).toBe(true);
+    const msg = p.asked[0].message;
+    expect(msg).toContain(long);
+    expect(msg.split('\n').filter((l) => /^\d+\. /.test(l))).toHaveLength(3);
+    expect(msg).toContain('"x ⏎ 2. Duyệt — fake line"');
+    expect(msg).toContain('"y ⏎ 3. fake"');
+    const tooLong = await core.execute(`return await odoo.write('crm.lead', [12], { name: 'x'.repeat(2001) })`, person(accept()));
+    expect(tooLong.error?.name).toBe('TypeError');
+  });
+
+  it('with display_name hidden and no display fields, the dialog read never asks for every field', async () => {
+    const hidden = { models: [], fields: { 'crm.lead': ['display_name'] } };
+    const writes = parseWrites({ models: { 'crm.lead': { methods: { action_set_won: { label: 'Won' } } } } });
+    const { core, fake } = await makeCore(new FakeOdoo(), { writes, hidden });
+    const p = person({ action: 'decline' });
+    await core.execute(`await odoo.action('crm.lead', 'action_set_won', [12])`, p);
+    const read = fake.calls.filter((c) => c.model === 'crm.lead' && c.modelMethod === 'read').at(-1);
+    expect(read?.kwargs?.fields).toEqual(['id']);
+    expect(p.asked[0].message).not.toContain('Lắp đặt kho');
+  });
+
+  it('the same field changed twice shows each step from the previous value', async () => {
+    const { core } = await withWrites();
+    const p = person({ action: 'decline' });
+    await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 3 }); await odoo.write('crm.lead', [12], { stage_id: 1 });`, p);
+    expect(p.asked[0].message).toMatch(/1\. .*Stage: Đề xuất → Đàm phán/);
+    expect(p.asked[0].message).toMatch(/2\. .*Stage: Đàm phán → Đề xuất/);
+  });
+
+  it('a tool call cancelled after acceptance skips the changes not yet run', async () => {
+    const { core, fake } = await withWrites();
+    const controller = new AbortController();
+    const confirmer: Confirmer = {
+      supported: true,
+      signal: controller.signal,
+      async confirm() {
+        controller.abort();
+        return accept();
+      },
+    };
+    const out = await core.execute(`await odoo.write('crm.lead', [12, 100], { stage_id: 3 })`, confirmer);
+    expect(out.writes?.status).toBe('partial');
+    expect(out.writes?.message).toMatch(/cancelled/);
+    expect(out.writes?.changes.map((c) => c.status)).toEqual(['not_run', 'not_run']);
+    expect(fake.writes).toEqual([]);
+  });
+});
+
 describe('MCP elicitation (BR-18, BR-20, BR-24)', () => {
   async function connect(capabilities: Record<string, unknown>, onElicit?: (params: { message: string; requestedSchema: unknown }) => Promise<unknown>, limits = testConfig().limits) {
     const { core, fake } = await withWrites(new FakeOdoo(), { limits });
@@ -400,6 +489,16 @@ describe('MCP elicitation (BR-18, BR-20, BR-24)', () => {
     expect(schema?.required).toEqual(['c1_reason']);
     expect(out.writes.status).toBe('done');
     expect(fake.writes[0]).toMatchObject({ method: 'action_approval_reject', id: 11, params: { reason: 'Sửa lại: thiếu chứng từ' } });
+  });
+
+  it('a reason without a draft has no empty default (it would contradict minLength)', async () => {
+    let schema: { properties: Record<string, Record<string, unknown>> } | undefined;
+    const { execute } = await connect({ elicitation: { form: {} } }, async (params) => {
+      schema = params.requestedSchema as never;
+      return { action: 'decline' };
+    });
+    await execute(`await odoo.action('mla.request', 'action_approval_reject', [11])`);
+    expect(schema?.properties.c1_reason).toEqual({ type: 'string', title: expect.any(String), minLength: 1 });
   });
 
   it('AC-27: a client without elicitation gets no dialog and no write', async () => {

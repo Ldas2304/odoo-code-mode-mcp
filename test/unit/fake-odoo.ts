@@ -269,7 +269,14 @@ export class FakeOdoo {
       case 'search_read': return rows.slice(0, limit).map(pick);
       case 'search': return rows.slice(0, limit).map((r) => r.id);
       case 'search_count': return rows.length;
-      case 'read': return rows.filter((r) => (kwargs.ids as number[]).includes(r.id)).map(pick);
+      case 'read': {
+        // like Odoo: one missing id fails the whole read (MissingError)
+        const ids = kwargs.ids as number[];
+        if (this.tables[model] && ids.some((id) => !rows.some((r) => r.id === id))) {
+          throw Object.assign(new Error('Record does not exist or has been deleted.'), { name: 'MissingError' });
+        }
+        return rows.filter((r) => ids.includes(r.id)).map(pick);
+      }
       case 'read_group': return [{ state: 'sale', amount_total: 100, __count: 1 }, { state: 'draft', amount_total: 250, __count: 1 }];
       case 'name_search': return rows.slice(0, limit).map((r) => [r.id, r.name]);
       default: throw Object.assign(new Error(`method ${modelMethod} not in fake`), { name: 'UserError' });
