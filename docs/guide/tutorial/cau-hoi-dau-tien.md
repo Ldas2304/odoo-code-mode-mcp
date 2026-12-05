@@ -7,7 +7,7 @@ Bài dùng Odoo 20. Muốn thử Odoo 18 thì làm y như vậy, chỉ đổi nh
 ## Cần chuẩn bị
 
 - Máy Windows, macOS hoặc Linux có [Docker](https://www.docker.com/) đang chạy.
-- [Node.js](https://nodejs.org) 20 trở lên.
+- [Node.js](https://nodejs.org) 22.12 trở lên.
 - [Git](https://git-scm.com/) và một terminal. Trên Windows nên dùng Git Bash, vì script tạo dữ liệu viết bằng bash.
 - [Claude Desktop](https://claude.ai/download), đã đăng nhập.
 
