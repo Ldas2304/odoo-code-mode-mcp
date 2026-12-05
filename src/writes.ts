@@ -96,14 +96,14 @@ export function parseWrites(parsed: unknown, where = 'ODOO_MCP_WRITES'): WriteAl
     throw bad('"chatterNote" must be true, false or a text');
   }
 
-  const out: WriteAllowlist = { models: {}, chatterNote: chatterNote === true ? DEFAULT_CHATTER_NOTE : chatterNote === false ? false : chatterNote };
+  const out: WriteAllowlist = { models: Object.create(null) as Record<string, ModelRule>, chatterNote: chatterNote === true ? DEFAULT_CHATTER_NOTE : chatterNote === false ? false : chatterNote };
   for (const [model, rawRule] of Object.entries(models)) {
     if (model.startsWith('_') && typeof rawRule === 'string') continue; // "_comment": "..."
     const at = `models."${model}"`;
-    if (!MODEL_NAME.test(model)) throw bad(`${at}: not a model name`);
+    if (!MODEL_NAME.test(model) || model.startsWith('_')) throw bad(`${at}: not a model name`);
     if (!isObject(rawRule)) throw bad(`${at} must be an object`);
     checkKeys(rawRule, ['fields', 'methods', 'display'], at);
-    const rule: ModelRule = { fields: names(rawRule.fields, `${at}.fields`), methods: {}, display: names(rawRule.display, `${at}.display`) };
+    const rule: ModelRule = { fields: names(rawRule.fields, `${at}.fields`), methods: Object.create(null) as Record<string, MethodRule>, display: names(rawRule.display, `${at}.display`) };
     const rawMethods = rawRule.methods ?? {};
     if (!isObject(rawMethods)) throw bad(`${at}.methods must be an object { "<method>": { "label": ... } }`);
     for (const [method, rawMethod] of Object.entries(rawMethods)) {
@@ -112,16 +112,19 @@ export function parseWrites(parsed: unknown, where = 'ODOO_MCP_WRITES'): WriteAl
       if (isForbiddenMethod(method)) {
         throw bad(`${mat}: "${method}" cannot be allowed (private methods and create, copy, unlink, write, sudo, with_user... are never allowed; to change fields list them in "fields")`);
       }
-      if (!NAME.test(method)) throw bad(`${mat}: not a method name`);
+      if (!NAME.test(method) || method in Object.prototype) throw bad(`${mat}: not a method name`);
       if (!isObject(rawMethod)) throw bad(`${mat} must be an object { "label": "...", "params": { ... } }`);
       checkKeys(rawMethod, ['label', 'params'], mat);
       if (typeof rawMethod.label !== 'string' || !rawMethod.label.trim()) throw bad(`${mat}.label must be a non-empty text`);
-      const params: Record<string, ParamRule> = {};
+      // null prototype: a script may not reach "toString", "constructor"... through these maps
+      const params = Object.create(null) as Record<string, ParamRule>;
       const rawParams = rawMethod.params ?? {};
       if (!isObject(rawParams)) throw bad(`${mat}.params must be an object { "<param>": { "kind": "reason" | "value" } }`);
       for (const [param, rawParam] of Object.entries(rawParams)) {
         const pat = `${mat}.params.${param}`;
-        if (!NAME.test(param) || ['context', 'ids', 'self'].includes(param)) throw bad(`${pat}: not an allowed parameter name`);
+        if (!NAME.test(param) || param.startsWith('_') || param in Object.prototype || ['context', 'ids', 'self'].includes(param)) {
+          throw bad(`${pat}: not an allowed parameter name`);
+        }
         if (!isObject(rawParam)) throw bad(`${pat} must be an object { "kind": "reason" | "value" }`);
         checkKeys(rawParam, ['kind', 'label', 'relation'], pat);
         if (rawParam.kind !== 'reason' && rawParam.kind !== 'value') throw bad(`${pat}.kind must be "reason" or "value"`);
@@ -174,7 +177,8 @@ export function newWriteStats(): WriteStats {
 /** Why writes are off; null when they are on. */
 export type WritesOff = 'no-allowlist' | 'read-only-key' | null;
 
-const WRITABLE_TYPES = new Set(['char', 'text', 'html', 'boolean', 'integer', 'float', 'monetary', 'date', 'datetime', 'selection', 'many2one']);
+// html is left out: the dialog could not show markup faithfully
+const WRITABLE_TYPES = new Set(['char', 'text', 'boolean', 'integer', 'float', 'monetary', 'date', 'datetime', 'selection', 'many2one']);
 
 export class WritePolicy {
   constructor(
@@ -200,9 +204,10 @@ export class WritePolicy {
     if (isHiddenModel(this.hidden, model)) throw hiddenError(`Model ${model}`);
     const spec = this.models.get(model);
     if (!spec) throw new CodeModeError('AccessError', `Model ${model} does not exist or you are not allowed to read it.`);
-    const rule = this.allowlist.models[model];
+    const rule = own(this.allowlist.models, model);
     if (!rule) {
-      throw writeBlocked(`${model} is not in the write allowlist. Writable models: ${Object.keys(this.allowlist.models).join(', ')}. See spec.writes.`);
+      const writable = Object.keys(this.allowlist.models).filter((m) => this.models.has(m) && !isHiddenModel(this.hidden, m));
+      throw writeBlocked(`${model} is not in the write allowlist.${writable.length ? ` Writable models: ${writable.join(', ')}.` : ''} See spec.writes.`);
     }
     const idList = normalizeIds(ids, kind);
 
@@ -210,10 +215,11 @@ export class WritePolicy {
     if (kind === 'write') {
       command.vals = this.checkVals(spec, rule, p.vals);
     } else {
-      const mrule = rule.methods[method];
+      const mrule = own(rule.methods, method);
       if (!mrule) {
         const allowed = Object.keys(rule.methods);
-        throw writeBlocked(`${model}.${method} is not in the write allowlist.${allowed.length ? ` Allowed methods on ${model}: ${allowed.join(', ')}.` : ''}${rule.fields.length ? ` Fields you can change with odoo.write: ${rule.fields.join(', ')}.` : ''}`);
+        const fields = this.visibleFields(model, rule);
+        throw writeBlocked(`${model}.${method} is not in the write allowlist.${allowed.length ? ` Allowed methods on ${model}: ${allowed.join(', ')}.` : ''}${fields.length ? ` Fields you can change with odoo.write: ${fields.join(', ')}.` : ''}`);
       }
       command.method = method;
       command.kwargs = checkKwargs(model, method, mrule, p.kwargs);
@@ -241,7 +247,8 @@ export class WritePolicy {
     for (const [field, value] of Object.entries(vals as Record<string, unknown>)) {
       if (isHiddenField(this.hidden, model, field)) throw hiddenError(`Field ${model}.${field}`);
       if (!rule.fields.includes(field)) {
-        throw writeBlocked(`Field ${model}.${field} cannot be changed through this server.${rule.fields.length ? ` Writable fields of ${model}: ${rule.fields.join(', ')}.` : ` No field of ${model} is writable; see spec.writes for its methods.`}`);
+        const fields = this.visibleFields(model, rule);
+        throw writeBlocked(`Field ${model}.${field} cannot be changed through this server.${fields.length ? ` Writable fields of ${model}: ${fields.join(', ')}.` : ` No field of ${model} is writable; see spec.writes for its methods.`}`);
       }
       const f = spec.fields[field];
       if (!f) throw new CodeModeError('FieldError', `Field ${model}.${field} does not exist in this database or is not readable for you.`);
@@ -251,7 +258,25 @@ export class WritePolicy {
     }
     return out;
   }
+
+  /** Writable fields the user may know about (not hidden, present in this database). */
+  private visibleFields(model: string, rule: ModelRule): string[] {
+    const spec = this.models.get(model);
+    return rule.fields.filter((f) => spec && f in spec.fields && !isHiddenField(this.hidden, model, f));
+  }
 }
+
+function own<T>(map: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
+/** Texts written into the dialog stay on one line, so nothing can pose as another change. */
+function oneLine(text: string): string {
+  return text.replace(/[\r\n\u2028\u2029]+/g, ' ⏎ ').replace(/[\u0000-\u001f\u007f]/g, ' ');
+}
+
+/** Longest text odoo.write accepts: the dialog shows it in full. */
+const MAX_TEXT = 2000;
 
 function normalizeIds(ids: unknown, kind: string): number[] {
   const list = typeof ids === 'number' ? [ids] : ids;
@@ -275,7 +300,9 @@ function checkValue(model: string, field: string, type: string, selection: [stri
     case 'float': case 'monetary': if (typeof value !== 'number' || !Number.isFinite(value)) fail('a number'); break;
     case 'date': if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) fail('"YYYY-MM-DD"'); break;
     case 'datetime': if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) fail('"YYYY-MM-DD HH:MM:SS" in UTC (use odoo.toUtc)'); break;
-    default: if (typeof value !== 'string') fail('a text');
+    default:
+      if (typeof value !== 'string') fail('a text');
+      if ((value as string).length > MAX_TEXT) fail(`a text of at most ${MAX_TEXT} characters`);
   }
 }
 
@@ -285,11 +312,12 @@ function checkKwargs(model: string, method: string, rule: MethodRule, kwargs: un
   const out: Record<string, unknown> = {};
   const allowed = Object.keys(rule.params);
   for (const [key, value] of Object.entries(kwargs as Record<string, unknown>)) {
-    const p = rule.params[key];
+    const p = own(rule.params, key);
     if (!p) {
       throw writeBlocked(`${model}.${method} does not accept "${key}" through this server.${allowed.length ? ` Allowed: ${allowed.join(', ')}.` : ' It takes no arguments.'}`);
     }
     if (p.kind === 'reason' && typeof value !== 'string') throw new CodeModeError('TypeError', `${model}.${method}: ${key} must be a text`);
+    if (typeof value === 'string' && value.length > MAX_TEXT) throw new CodeModeError('TypeError', `${model}.${method}: ${key} is longer than ${MAX_TEXT} characters`);
     if (p.kind === 'value') {
       if (p.relation ? !Number.isInteger(value) || (value as number) <= 0 : !['string', 'number', 'boolean'].includes(typeof value)) {
         throw new CodeModeError('TypeError', `${model}.${method}: ${key} must be ${p.relation ? `a ${p.relation} id` : 'a text, number or true/false'}`);
@@ -359,6 +387,8 @@ export type ConfirmAnswer =
 export interface Confirmer {
   /** False when the client cannot show the dialog: writes are refused (BR-20). */
   readonly supported: boolean;
+  /** Aborted when the client cancels the tool call: changes not yet run are skipped. */
+  readonly signal?: AbortSignal;
   confirm(request: ConfirmRequest, timeoutMs: number): Promise<ConfirmAnswer>;
 }
 
@@ -388,7 +418,7 @@ interface Texts {
   intro: (n: number) => string;
   outro: string;
   reasonTitle: (label: string, records: string) => string;
-  reasonRef: (i: number) => string;
+  reasonRef: (from: number, to: number) => string;
   notReadable: string;
   yes: string;
   no: string;
@@ -402,7 +432,7 @@ const TEXTS: Record<'vi' | 'en', Texts> = {
     intro: (n) => `Trợ lý AI muốn thực hiện ${n} thay đổi trong Odoo bằng tài khoản của bạn:`,
     outro: 'Đồng ý: chạy lần lượt tất cả. Từ chối hoặc đóng hộp: không thay đổi gì.',
     reasonTitle: (label, records) => `Lý do – ${label} ${records}`,
-    reasonRef: (i) => `lý do ở ô ${i} bên dưới`,
+    reasonRef: (a, b) => (a === b ? `lý do ở ô ${a} bên dưới` : `lý do ở ô ${a}–${b} bên dưới`),
     notReadable: 'không đọc được hoặc không tồn tại',
     yes: 'Có',
     no: 'Không',
@@ -414,7 +444,7 @@ const TEXTS: Record<'vi' | 'en', Texts> = {
     intro: (n) => `The AI assistant wants to make ${n} change(s) in Odoo with your account:`,
     outro: 'Accept: all of them run in order. Decline or close: nothing changes.',
     reasonTitle: (label, records) => `Reason – ${label} ${records}`,
-    reasonRef: (i) => `reason in box ${i} below`,
+    reasonRef: (a, b) => (a === b ? `reason in box ${a} below` : `reasons in boxes ${a}–${b} below`),
     notReadable: 'not readable or does not exist',
     yes: 'Yes',
     no: 'No',
@@ -498,18 +528,23 @@ export class WriteRunner {
 
     // BR-21: one Odoo call per record, in order; stop at the first error.
     let failed = false;
+    let stopped = false;
     let i = 0;
     for (const c of commands) {
       const label = this.label(c);
       for (const id of c.ids) {
         const change = changes[i++];
         if (failed) continue;
+        if (confirmer.signal?.aborted) {
+          stopped = true;
+          continue;
+        }
         try {
           if (c.kind === 'write') {
             await this.write(c.model, id, c.vals!);
           } else {
             const kwargs = { ...c.kwargs };
-            for (const [param, rule] of Object.entries(this.allowlist.models[c.model].methods[c.method!].params)) {
+            for (const [param, rule] of Object.entries(own(own(this.allowlist.models, c.model)!.methods, c.method!)!.params)) {
               if (rule.kind === 'reason') kwargs[param] = reasons.get(reasonKey(c, param));
             }
             await this.client.call(c.model, c.method!, { ids: [id], ...kwargs, context: this.context });
@@ -537,6 +572,16 @@ export class WriteRunner {
     const err = changes.find((c) => c.status === 'error');
     const noNote = changes.find((c) => c.chatter === 'failed');
     const chatterText = noNote ? ` The note "done through the AI assistant" could not be posted on some records (${noNote.chatterError}); the changes themselves are done.` : '';
+    if (stopped && !err) {
+      return {
+        choice: 'accepted',
+        output: {
+          status: 'partial',
+          message: `The user accepted, but the request was cancelled while the changes ran: ${done} change(s) done, the other ${changes.length - done} not run.${chatterText}`,
+          changes,
+        },
+      };
+    }
     return {
       choice: 'accepted',
       output: err
@@ -573,7 +618,7 @@ export class WriteRunner {
   }
 
   private label(c: Command): string {
-    if (c.kind === 'action') return this.allowlist.models[c.model].methods[c.method!].label;
+    if (c.kind === 'action') return own(own(this.allowlist.models, c.model)!.methods, c.method!)!.label;
     const spec = this.models.get(c.model);
     return Object.keys(c.vals ?? {}).map((f) => spec?.fields[f]?.string ?? f).join(', ');
   }
@@ -585,7 +630,7 @@ export class WriteRunner {
     for (const c of commands) {
       const entry = byModel.get(c.model) ?? { ids: new Set(), fields: new Set() };
       c.ids.forEach((id) => entry.ids.add(id));
-      for (const f of this.allowlist.models[c.model].display) entry.fields.add(f);
+      for (const f of own(this.allowlist.models, c.model)!.display) entry.fields.add(f);
       for (const f of Object.keys(c.vals ?? {})) entry.fields.add(f);
       byModel.set(c.model, entry);
     }
@@ -593,12 +638,8 @@ export class WriteRunner {
       const spec = this.models.get(model)!;
       const visible = [...fields].filter((f) => f in spec.fields && !isHiddenField(this.hidden, model, f));
       if ('display_name' in spec.fields) visible.unshift('display_name');
-      try {
-        const read = (await this.client.call(model, 'read', { ids: [...ids], fields: visible, context: this.context })) as Row[];
-        for (const r of read) rows.set(`${model},${r.id}`, r);
-      } catch {
-        // shown as "not readable"; Odoo refuses the change itself if the user lacks access
-      }
+      if (!visible.length) visible.push('id'); // an empty list would make Odoo return every field
+      for (const r of await this.readEach(model, [...ids], visible)) rows.set(`${model},${r.id}`, r);
     }
 
     // names of the new many2one values and of "value" parameters with a relation
@@ -611,20 +652,17 @@ export class WriteRunner {
       const spec = this.models.get(c.model)!;
       for (const [f, v] of Object.entries(c.vals ?? {})) want(spec.fields[f]?.relation, v);
       if (c.kind === 'action') {
-        for (const [p, rule] of Object.entries(this.allowlist.models[c.model].methods[c.method!].params)) want(rule.relation, c.kwargs?.[p]);
+        for (const [p, rule] of Object.entries(own(own(this.allowlist.models, c.model)!.methods, c.method!)!.params)) want(rule.relation, c.kwargs?.[p]);
       }
     }
     const refNames = new Map<string, string>();
     for (const [relation, ids] of wanted) {
-      if (!this.models.has(relation) || isHiddenModel(this.hidden, relation)) continue;
-      try {
-        const read = (await this.client.call(relation, 'read', { ids: [...ids], fields: ['display_name'], context: this.context })) as Row[];
-        for (const r of read) refNames.set(`${relation},${r.id}`, String(r.display_name));
-      } catch {
-        // shown as #id
-      }
+      if (!this.models.has(relation) || isHiddenModel(this.hidden, relation) || !('display_name' in this.models.get(relation)!.fields)) continue;
+      for (const r of await this.readEach(relation, [...ids], ['display_name'])) refNames.set(`${relation},${r.id}`, String(r.display_name));
     }
-    const refName = (relation: string, id: number) => refNames.get(`${relation},${id}`) ?? `#${id}`;
+    const refName = (relation: string, id: number) => oneLine(refNames.get(`${relation},${id}`) ?? `#${id}`);
+    /** The value a field will have after the changes listed before it (same record twice). */
+    const pendingAfter = new Map<string, string>();
 
     const names = new Map<string, string>();
     const lines: string[] = [];
@@ -632,14 +670,14 @@ export class WriteRunner {
     let n = 0;
     for (const c of commands) {
       const spec = this.models.get(c.model)!;
-      const rule = this.allowlist.models[c.model];
+      const rule = own(this.allowlist.models, c.model)!;
       const label = this.label(c);
       const reasonParams = c.kind === 'action' ? Object.entries(rule.methods[c.method!].params).filter(([, r]) => r.kind === 'reason') : [];
       const recordNames: string[] = [];
       for (const id of c.ids) {
         n += 1;
         const row = rows.get(`${c.model},${id}`);
-        const name = row ? String(row.display_name ?? `${spec.name} #${id}`) : `${spec.name} #${id}`;
+        const name = oneLine(row && row.display_name ? String(row.display_name) : `${spec.name} #${id}`);
         names.set(`${c.model},${id}`, name);
         recordNames.push(name);
         const parts = [`${n}. ${c.kind === 'action' ? `${label} — ` : ''}${spec.name} "${name}"${row ? '' : ` (${this.t.notReadable})`}`];
@@ -647,24 +685,26 @@ export class WriteRunner {
           for (const f of rule.display) {
             if (!(f in spec.fields) || isHiddenField(this.hidden, c.model, f) || f in (c.vals ?? {})) continue;
             const shown = this.format(spec, f, row[f]);
-            if (shown !== null) parts.push(`${spec.fields[f].string}: ${shown}`);
+            if (shown !== null) parts.push(`${spec.fields[f].string}: ${oneLine(shown)}`);
           }
         }
         if (c.kind === 'write') {
           for (const [f, v] of Object.entries(c.vals!)) {
             const field = spec.fields[f];
-            const before = row ? this.format(spec, f, row[f]) ?? this.t.empty : '?';
-            const after = field.relation && Number.isInteger(v) ? refName(field.relation, v as number) : this.format(spec, f, v) ?? this.t.empty;
+            const key = `${c.model},${id},${f}`;
+            const before = pendingAfter.get(key) ?? (row ? oneLine(this.format(spec, f, row[f]) ?? this.t.empty) : '?');
+            const after = field.relation && Number.isInteger(v) ? refName(field.relation, v as number) : this.formatNew(spec, f, v);
+            pendingAfter.set(key, after);
             parts.push(`${field.string}: ${before} → ${after}`);
           }
         } else {
           for (const [p, r] of Object.entries(rule.methods[c.method!].params)) {
             if (r.kind !== 'value' || !(p in (c.kwargs ?? {}))) continue;
             const v = c.kwargs![p];
-            parts.push(`${r.label ?? p}: ${r.relation ? refName(r.relation, v as number) : String(v)}`);
+            parts.push(`${r.label ?? p}: ${r.relation ? refName(r.relation, v as number) : oneLine(typeof v === 'string' ? `"${v}"` : String(v))}`);
           }
         }
-        if (reasonParams.length) parts.push(`(${this.t.reasonRef(fields.length + 1)})`);
+        if (reasonParams.length) parts.push(`(${this.t.reasonRef(fields.length + 1, fields.length + reasonParams.length)})`);
         lines.push(parts.join(' · '));
       }
       for (const [p, r] of reasonParams) {
@@ -678,6 +718,36 @@ export class WriteRunner {
     }
     const total = commands.reduce((s, c) => s + c.ids.length, 0);
     return { message: [this.t.intro(total), '', ...lines, '', this.t.outro].join('\n'), fields, names };
+  }
+
+  /**
+   * Reads records for the dialog. One unreadable or deleted id makes Odoo refuse the whole
+   * read, which would hide the names of the others: retry one by one then.
+   */
+  private async readEach(model: string, ids: number[], fields: string[]): Promise<Row[]> {
+    const read = (list: number[]) => this.client.call(model, 'read', { ids: list, fields, context: this.context }) as Promise<Row[]>;
+    try {
+      return await read(ids);
+    } catch {
+      if (ids.length === 1) return []; // shown as "not readable"; Odoo refuses the change itself if the user lacks access
+      const rows: Row[] = [];
+      for (const id of ids) {
+        try {
+          rows.push(...(await read([id])));
+        } catch {
+          // this one is shown as "not readable"
+        }
+      }
+      return rows;
+    }
+  }
+
+  /** A value the script wants to write, shown in full (no markup stripping, no cut). */
+  private formatNew(spec: ModelSpec, field: string, value: unknown): string {
+    const f = spec.fields[field];
+    if (value === false) return f?.type === 'boolean' ? this.t.no : this.t.empty;
+    if (typeof value === 'string' && f?.type !== 'selection') return oneLine(`"${value}"`);
+    return oneLine(this.format(spec, field, value) ?? this.t.empty);
   }
 
   /** Human text of a value as Odoo returned it; null when there is nothing to show. */

@@ -84,10 +84,12 @@ export function elicitationConfirmer(server: McpServer, signal?: AbortSignal): C
   const supported = Boolean(server.server.getClientCapabilities()?.elicitation?.form);
   return {
     supported,
+    signal,
     async confirm(request: ConfirmRequest, timeoutMs: number): Promise<ConfirmAnswer> {
       if (!supported) return { action: 'unsupported' };
-      const properties: Record<string, { type: 'string'; title: string; default: string; minLength: number }> = {};
-      for (const f of request.fields) properties[f.key] = { type: 'string', title: f.title, default: f.default, minLength: 1 };
+      const properties: Record<string, { type: 'string'; title: string; default?: string; minLength: number }> = {};
+      // no draft → no default: an empty default would contradict minLength
+      for (const f of request.fields) properties[f.key] = { type: 'string', title: f.title, ...(f.default ? { default: f.default } : {}), minLength: 1 };
       try {
         const result = await server.server.elicitInput(
           {
