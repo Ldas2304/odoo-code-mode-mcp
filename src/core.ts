@@ -359,7 +359,16 @@ export class CodeModeCore {
         writeAudit = { choice: 'not-asked', commands: writeStats.commands.map((c) => ({ model: c.model, op: c.method ?? 'write', ids: c.ids })) };
       } else {
         const runner = new WriteRunner(this.client, this.config.writes!, policy.models, this.config.hidden, this.user, this.userContext());
-        const { output, choice } = await runner.run(writeStats.commands, confirmer, this.config.limits.confirmTimeoutMs);
+        // BR-23: a line before any change runs, so a crash mid-way still leaves a trace.
+        const { output, choice } = await runner.run(writeStats.commands, confirmer, this.config.limits.confirmTimeoutMs, () =>
+          this.audit({
+            writes: {
+              choice: 'accepted',
+              phase: 'before-run',
+              commands: writeStats.commands.map((c) => ({ model: c.model, op: c.method ?? 'write', ids: c.ids })),
+            },
+          }),
+        );
         writes = output;
         // BR-23: what was chosen and what happened, never field values or reasons.
         writeAudit = {

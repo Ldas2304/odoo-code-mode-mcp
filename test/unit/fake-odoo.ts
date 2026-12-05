@@ -56,6 +56,8 @@ export class FakeOdoo {
   notYourTurn = new Set([99]);
   /** When set, message_post fails with this UserError (e.g. a user without an email address). */
   chatterFails: string | null = null;
+  /** What allowlisted action methods return (default true), e.g. a wizard action. */
+  actionResult: unknown = undefined;
   fields: Record<string, Record<string, Record<string, unknown>>> = {
     'res.partner': {
       id: { type: 'integer', string: 'ID', store: true },
@@ -253,6 +255,7 @@ export class FakeOdoo {
           }
         }
       }
+      if (ACTIONS.has(modelMethod) && this.actionResult !== undefined) return this.actionResult;
       return modelMethod === 'message_post' ? 501 : true;
     }
     if (modelMethod === 'unlink') return true;

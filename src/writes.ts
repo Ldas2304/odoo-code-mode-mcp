@@ -52,8 +52,8 @@ export interface WriteAllowlist {
  * without a field check, change the user or the environment, or import data.
  */
 const FORBIDDEN_METHODS = new Set([
-  'create', 'copy', 'copy_data', 'copy_multi', 'unlink', 'write', 'load', 'name_create', 'web_save',
-  'sudo', 'with_user', 'with_company', 'with_context', 'with_env', 'browse', 'invalidate_recordset',
+  'create', 'copy', 'copy_data', 'copy_multi', 'unlink', 'write', 'update', 'load', 'name_create', 'web_save',
+  'web_save_multi', 'sudo', 'with_user', 'with_company', 'with_context', 'with_env', 'browse', 'invalidate_recordset',
 ]);
 
 const NAME = /^[a-z_][a-z0-9_]*$/;
@@ -270,9 +270,30 @@ function own<T>(map: Record<string, T>, key: string): T | undefined {
   return Object.hasOwn(map, key) ? map[key] : undefined;
 }
 
-/** Texts written into the dialog stay on one line, so nothing can pose as another change. */
+/**
+ * Texts written into the dialog stay on one line, so nothing can pose as another change:
+ * line breaks are shown as ⏎; control, bidi and zero-width characters become spaces; long
+ * runs of spaces are counted instead of pushing the rest of the line off screen.
+ */
 function oneLine(text: string): string {
-  return text.replace(/[\r\n\u2028\u2029]+/g, ' ⏎ ').replace(/[\u0000-\u001f\u007f]/g, ' ');
+  return text
+    .replace(/[\r\n\u0085\u2028\u2029]+/g, ' ⏎ ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, ' ')
+    .replace(/ {4,}/g, (m) => ` [${m.length}×␠] `);
+}
+
+/** A text value as shown in the dialog: quoted, with quotes inside it escaped. */
+function quoted(text: string): string {
+  return oneLine(`"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+}
+
+/** Longest an Odoo call made after the person accepted may take (BR-21). */
+const CALL_TIMEOUT_MS = 60_000;
+
+/** Methods may return an action; a window action means Odoo wants more input in its own UI. */
+function needsUi(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && typeof (result as { type?: unknown }).type === 'string'
+    && (result as { type: string }).type.startsWith('ir.actions.act_window');
 }
 
 /** Longest text odoo.write accepts: the dialog shows it in full. */
@@ -476,7 +497,13 @@ export class WriteRunner {
     this.locale = user.lang.replace('_', '-');
   }
 
-  async run(commands: Command[], confirmer: Confirmer | undefined, timeoutMs: number): Promise<{ output: WritesOutput; choice: WriteChoice }> {
+  /** `onAccepted` runs once the person has accepted, before any change (audit line, BR-23). */
+  async run(
+    commands: Command[],
+    confirmer: Confirmer | undefined,
+    timeoutMs: number,
+    onAccepted?: () => Promise<void>,
+  ): Promise<{ output: WritesOutput; choice: WriteChoice }> {
     const changes: ChangeResult[] = [];
     if (!confirmer?.supported) {
       for (const c of commands) for (const id of c.ids) changes.push(this.result(changes.length + 1, c, id, `#${id}`));
@@ -525,6 +552,7 @@ export class WriteRunner {
       }
       reasons.set(f.key, value.trim());
     }
+    await onAccepted?.();
 
     // BR-21: one Odoo call per record, in order; stop at the first error.
     let failed = false;
@@ -539,27 +567,40 @@ export class WriteRunner {
           stopped = true;
           continue;
         }
+        // Not tied to the tool call: a request already sent is not cut off half-way.
+        const deadline = AbortSignal.timeout(CALL_TIMEOUT_MS);
         try {
           if (c.kind === 'write') {
-            await this.write(c.model, id, c.vals!);
+            await this.write(c.model, id, c.vals!, deadline);
           } else {
             const kwargs = { ...c.kwargs };
             for (const [param, rule] of Object.entries(own(own(this.allowlist.models, c.model)!.methods, c.method!)!.params)) {
               if (rule.kind === 'reason') kwargs[param] = reasons.get(reasonKey(c, param));
             }
-            await this.client.call(c.model, c.method!, { ids: [id], ...kwargs, context: this.context });
+            const result = await this.client.call(c.model, c.method!, { ids: [id], ...kwargs, context: this.context }, deadline);
+            if (needsUi(result)) {
+              change.status = 'error';
+              change.error = {
+                name: 'NeedsOdooScreen',
+                message: `Odoo opened a form asking for more input instead of finishing "${label}"; nothing was confirmed there. The user has to do this one in Odoo.`,
+              };
+              failed = true;
+              continue;
+            }
           }
           change.status = 'done';
         } catch (err) {
           change.status = 'error';
-          change.error = { name: (err as Error).name || 'Error', message: (err as Error).message };
+          change.error = deadline.aborted
+            ? { name: 'TimeoutError', message: `Odoo did not answer within ${CALL_TIMEOUT_MS / 1000} s; this change may or may not have been made. Check the record in Odoo.` }
+            : { name: (err as Error).name || 'Error', message: (err as Error).message };
           failed = true;
           continue;
         }
         if (this.allowlist.chatterNote !== false && this.models.get(c.model)?.fields.message_ids) {
           const note = this.allowlist.chatterNote === DEFAULT_CHATTER_NOTE ? this.t.chatter(label) : `${label}: ${this.allowlist.chatterNote}`;
           try {
-            await this.client.call(c.model, 'message_post', { ids: [id], body: note, message_type: 'comment', subtype_xmlid: 'mail.mt_note', context: this.context });
+            await this.client.call(c.model, 'message_post', { ids: [id], body: note, message_type: 'comment', subtype_xmlid: 'mail.mt_note', context: this.context }, AbortSignal.timeout(CALL_TIMEOUT_MS));
             change.chatter = 'posted';
           } catch (err) {
             change.chatter = 'failed'; // best effort (Q-15): the change itself stays
@@ -600,16 +641,16 @@ export class WriteRunner {
    * it positionally; JSON-2 (20) binds by name only, so try `vals` and fall back to `values`
    * when Odoo says the name is wrong (nothing was written then).
    */
-  private async write(model: string, id: number, vals: Record<string, unknown>): Promise<void> {
+  private async write(model: string, id: number, vals: Record<string, unknown>, signal: AbortSignal): Promise<void> {
     if (this.client.protocol === 'jsonrpc') {
-      await this.client.call(model, 'write', { ids: [id], context: this.context }, undefined, [vals]);
+      await this.client.call(model, 'write', { ids: [id], context: this.context }, signal, [vals]);
       return;
     }
     try {
-      await this.client.call(model, 'write', { ids: [id], vals, context: this.context });
+      await this.client.call(model, 'write', { ids: [id], vals, context: this.context }, signal);
     } catch (err) {
       if (!/unexpected keyword argument 'vals'/.test((err as Error).message)) throw err;
-      await this.client.call(model, 'write', { ids: [id], values: vals, context: this.context });
+      await this.client.call(model, 'write', { ids: [id], values: vals, context: this.context }, signal);
     }
   }
 
@@ -701,7 +742,7 @@ export class WriteRunner {
           for (const [p, r] of Object.entries(rule.methods[c.method!].params)) {
             if (r.kind !== 'value' || !(p in (c.kwargs ?? {}))) continue;
             const v = c.kwargs![p];
-            parts.push(`${r.label ?? p}: ${r.relation ? refName(r.relation, v as number) : oneLine(typeof v === 'string' ? `"${v}"` : String(v))}`);
+            parts.push(`${r.label ?? p}: ${r.relation ? refName(r.relation, v as number) : (typeof v === 'string' ? quoted(v) : oneLine(String(v)))}`);
           }
         }
         if (reasonParams.length) parts.push(`(${this.t.reasonRef(fields.length + 1, fields.length + reasonParams.length)})`);
@@ -725,7 +766,8 @@ export class WriteRunner {
    * read, which would hide the names of the others: retry one by one then.
    */
   private async readEach(model: string, ids: number[], fields: string[]): Promise<Row[]> {
-    const read = (list: number[]) => this.client.call(model, 'read', { ids: list, fields, context: this.context }) as Promise<Row[]>;
+    const read = (list: number[]) =>
+      this.client.call(model, 'read', { ids: list, fields, context: this.context }, AbortSignal.timeout(CALL_TIMEOUT_MS)) as Promise<Row[]>;
     try {
       return await read(ids);
     } catch {
@@ -746,7 +788,8 @@ export class WriteRunner {
   private formatNew(spec: ModelSpec, field: string, value: unknown): string {
     const f = spec.fields[field];
     if (value === false) return f?.type === 'boolean' ? this.t.no : this.t.empty;
-    if (typeof value === 'string' && f?.type !== 'selection') return oneLine(`"${value}"`);
+    if (f?.type === 'datetime' && typeof value === 'string') return `${value} (UTC)`;
+    if (typeof value === 'string' && f?.type !== 'selection') return quoted(value);
     return oneLine(this.format(spec, field, value) ?? this.t.empty);
   }
 
@@ -760,9 +803,11 @@ export class WriteRunner {
     }
     if (f?.type === 'selection') return f.selection?.find(([v]) => v === value)?.[1] ?? String(value);
     if (f?.type === 'boolean') return value ? this.t.yes : this.t.no;
+    if (f?.type === 'datetime' && typeof value === 'string') return `${value} (UTC)`;
     if (typeof value === 'number') {
       try {
-        return new Intl.NumberFormat(this.locale).format(value);
+        // every digit: the dialog must show the number that will be written, not a rounded one
+        return new Intl.NumberFormat(this.locale, { maximumFractionDigits: 20 }).format(value);
       } catch {
         return String(value);
       }

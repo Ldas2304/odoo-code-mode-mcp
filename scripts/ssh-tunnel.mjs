@@ -9,7 +9,9 @@
  *
  * Every other variable (ODOO_URL, ODOO_DB, ODOO_LOGIN, ODOO_API_KEY, ODOO_MCP_*) goes to the
  * server unchanged. If the local port already answers (another client opened the same tunnel),
- * it is reused. The tunnel closes when the server exits.
+ * it is reused only when it answers as an Odoo server; anything else there could read the API
+ * key, so the script stops. The tunnel closes when the server exits, and a small guard process
+ * closes it too if this script is killed without a chance to clean up.
  *
  * Claude Desktop / Claude Code: command "node", args ["<repo>/scripts/ssh-tunnel.mjs"].
  */
@@ -35,13 +37,33 @@ const isOpen = () =>
     s.once('error', () => resolve(false));
   });
 
+/** True when the port answers like an Odoo web server (version_info exists on 18 and 20). */
+const isOdoo = async () => {
+  try {
+    const r = await fetch(`http://127.0.0.1:${localPort}/web/webclient/version_info`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: {} }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = await r.json();
+    return typeof body?.result?.server_version === 'string';
+  } catch {
+    return false;
+  }
+};
+
 // Windows: OpenSSH ships in System32; a desktop app may start us with a short PATH.
 const winSsh = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe';
 const sshBin = process.platform === 'win32' && existsSync(winSsh) ? winSsh : 'ssh';
 
 let tunnel = null;
 if (await isOpen()) {
-  log(`127.0.0.1:${localPort} already answers, reusing it`);
+  if (!(await isOdoo())) {
+    log(`127.0.0.1:${localPort} is used by something that is not Odoo; set OCM_SSH_LOCAL_PORT to a free port`);
+    process.exit(1);
+  }
+  log(`127.0.0.1:${localPort} already answers as Odoo, reusing it`);
 } else {
   tunnel = spawn(
     sshBin,
@@ -51,6 +73,19 @@ if (await isOpen()) {
     { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true },
   );
   tunnel.stderr.on('data', (d) => log(String(d).trim()));
+  // e.g. no ssh on PATH: the server still starts and reports that Odoo cannot be reached
+  tunnel.on('error', (err) => {
+    log(`cannot start ssh: ${err.message}`);
+    tunnel = null;
+  });
+  if (tunnel.pid) {
+    // If this script is killed hard (no exit handler runs), the guard ends ssh so it does not
+    // keep holding the port. It exits by itself when ssh ends.
+    const guard = `const [w, t] = process.argv.slice(1).map(Number);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+setInterval(() => { if (!alive(t)) process.exit(0); if (!alive(w)) { try { process.kill(t); } catch {} process.exit(0); } }, 2000);`;
+    spawn(process.execPath, ['-e', guard, String(process.pid), String(tunnel.pid)], { stdio: 'ignore', windowsHide: true, detached: true }).unref();
+  }
   tunnel.on('exit', (code) => {
     log(`ssh exited (${code})`);
     tunnel = null;
