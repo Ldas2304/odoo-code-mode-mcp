@@ -155,12 +155,14 @@ export class OdooClient {
   /**
    * Calls `model.method` with named parameters. On Odoo 18 `ids` becomes the first positional
    * argument of `execute_kw` (odoo/api.py call_kw: record methods take `args[0]` as ids); on
-   * Odoo 20 JSON-2 takes `ids` and the other parameters by name.
+   * Odoo 20 JSON-2 takes `ids` and the other parameters by name. `positional` (Odoo 18 only)
+   * follows the ids, for parameters whose name differs between overrides (`write(vals)` vs
+   * `write(values)`).
    */
-  async call(model: string, method: string, params: CallParams = {}, signal?: AbortSignal): Promise<unknown> {
+  async call(model: string, method: string, params: CallParams = {}, signal?: AbortSignal, positional: unknown[] = []): Promise<unknown> {
     if (this.protocol === 'json2') return this.json2(model, method, params, signal);
     const { ids, ...kwargs } = params;
-    const args = ids !== undefined ? [ids] : [];
+    const args = ids !== undefined ? [ids, ...positional] : positional;
     return this.rpc('object', 'execute_kw', [this.db, this.userId, this.apiKey, model, method, args, kwargs], signal);
   }
 }
@@ -171,6 +173,11 @@ export class OdooClient {
  */
 export function isReadWriteApiKey(key: string): boolean {
   return /^[0-9a-f]{40}_oak$/.test(key);
+}
+
+/** Odoo 20 read-only key (odoo/tools/api_key.py): "ro_" + 40 hex digits + "_oak". It cannot write. */
+export function isReadOnlyApiKey(key: string): boolean {
+  return /^ro_[0-9a-f]{40}_oak$/.test(key);
 }
 
 /** `odoo.exceptions.AccessError` -> `AccessError`; the traceback in `data.debug` / `debug` is dropped. */
