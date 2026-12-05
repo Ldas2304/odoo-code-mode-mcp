@@ -16,7 +16,9 @@ export interface FakeCall {
 type Row = Record<string, unknown> & { id: number };
 
 /** Methods that take a recordset (ids) in Odoo, as opposed to @api.model methods. */
-const RECORD_METHODS = new Set(['read', 'write', 'unlink']);
+const RECORD_METHODS = new Set(['read', 'write', 'unlink', 'message_post', 'action_set_won', 'action_set_lost', 'action_approval_approve', 'action_approval_reject']);
+/** Action methods the fake knows; each call is recorded in `actions`. */
+const ACTIONS = new Set(['action_set_won', 'action_set_lost', 'action_approval_approve', 'action_approval_reject']);
 export const RO_KEY_20 = `ro_${'ab'.repeat(20)}_oak`;
 
 /**
@@ -32,7 +34,28 @@ export class FakeOdoo {
       { id: 1, name: 'S00001', partner_id: [1, 'Partner 1'], amount_total: 100, state: 'sale' },
       { id: 2, name: 'S00002', partner_id: [2, 'Partner 2'], amount_total: 250, state: 'draft' },
     ],
+    'crm.stage': [
+      { id: 1, name: 'Đề xuất', display_name: 'Đề xuất' },
+      { id: 3, name: 'Đàm phán', display_name: 'Đàm phán' },
+    ],
+    'crm.lost.reason': [{ id: 2, name: 'Giá cao', display_name: 'Giá cao' }],
+    'crm.lead': [
+      { id: 12, name: 'Lắp đặt kho', display_name: 'Lắp đặt kho', partner_id: [1, 'Partner 1'], expected_revenue: 150000000, stage_id: [1, 'Đề xuất'], user_id: false },
+      ...Array.from({ length: 30 }, (_, i) => ({ id: 100 + i, name: `Lead ${i}`, display_name: `Lead ${i}`, partner_id: false, expected_revenue: 0, stage_id: [1, 'Đề xuất'], user_id: false })),
+    ],
+    'mla.request': [
+      { id: 7, display_name: 'TT-0007', type_id: [1, 'Thanh toán'], amount: 12500000, requester_id: [5, 'Trần Văn A'], approval_state: 'pending' },
+      { id: 9, display_name: 'TT-0009', type_id: [2, 'Mua sắm'], amount: 3200000, requester_id: [6, 'Lê Thị B'], approval_state: 'pending' },
+      { id: 11, display_name: 'TT-0011', type_id: [1, 'Thanh toán'], amount: 45000000, requester_id: [5, 'Trần Văn A'], approval_state: 'pending' },
+      { id: 99, display_name: 'TT-0099', type_id: [1, 'Thanh toán'], amount: 1000, requester_id: [6, 'Lê Thị B'], approval_state: 'pending' },
+    ],
   };
+  /** Changes that reached the fake: writes, actions and chatter notes, in order. */
+  writes: { model: string; method: string; id: number; params: Record<string, unknown> }[] = [];
+  /** Records whose actions fail like "not your turn". */
+  notYourTurn = new Set([99]);
+  /** When set, message_post fails with this UserError (e.g. a user without an email address). */
+  chatterFails: string | null = null;
   fields: Record<string, Record<string, Record<string, unknown>>> = {
     'res.partner': {
       id: { type: 'integer', string: 'ID', store: true },
@@ -53,6 +76,32 @@ export class FakeOdoo {
     },
     'res.partner.bank': {
       acc_number: { type: 'char', string: 'Account Number', store: true },
+    },
+    'crm.stage': {
+      display_name: { type: 'char', string: 'Display Name', store: false },
+      name: { type: 'char', string: 'Stage Name', store: true },
+    },
+    'crm.lost.reason': {
+      display_name: { type: 'char', string: 'Display Name', store: false },
+      name: { type: 'char', string: 'Description', store: true },
+    },
+    'crm.lead': {
+      display_name: { type: 'char', string: 'Display Name', store: false },
+      name: { type: 'char', string: 'Opportunity', store: true },
+      partner_id: { type: 'many2one', string: 'Customer', relation: 'res.partner', store: true },
+      expected_revenue: { type: 'monetary', string: 'Expected Revenue', store: true },
+      stage_id: { type: 'many2one', string: 'Stage', relation: 'crm.stage', store: true },
+      user_id: { type: 'many2one', string: 'Salesperson', relation: 'res.users', store: true },
+      lost_reason_id: { type: 'many2one', string: 'Lost Reason', relation: 'crm.lost.reason', store: true },
+      message_ids: { type: 'one2many', string: 'Messages', relation: 'mail.message', store: true },
+    },
+    'mla.request': {
+      display_name: { type: 'char', string: 'Display Name', store: false },
+      type_id: { type: 'many2one', string: 'Request Type', relation: 'mla.request.type', store: true },
+      amount: { type: 'monetary', string: 'Amount', store: true },
+      requester_id: { type: 'many2one', string: 'Requester', relation: 'res.users', store: true },
+      approval_state: { type: 'selection', string: 'Approval Status', store: true, selection: [['pending', 'Chờ duyệt'], ['approved', 'Đã duyệt']] },
+      message_ids: { type: 'one2many', string: 'Messages', relation: 'mail.message', store: true },
     },
   };
   userTz: string | false = 'Asia/Ho_Chi_Minh';
@@ -110,7 +159,13 @@ export class FakeOdoo {
       if (modelMethod === 'read_group') throw Object.assign(new Error('read_group() got an unexpected keyword argument \'fields\''), { name: 'TypeError' });
       if (modelMethod === 'name_search' && 'args' in params) throw Object.assign(new Error('name_search() got an unexpected keyword argument \'args\''), { name: 'TypeError' });
       if (modelMethod === 'formatted_read_group') return new Response(JSON.stringify(this.formattedReadGroup(model, params)));
-      return new Response(JSON.stringify(this.model(model, modelMethod, params)));
+      // like sale.order.write(self, values) @18: JSON-2 binds parameters by name
+      if (modelMethod === 'write' && model === 'sale.order') {
+        if ('vals' in params) throw Object.assign(new Error("SaleOrder.write() got an unexpected keyword argument 'vals'"), { name: 'TypeError' });
+        const { values, ...rest } = params;
+        return new Response(JSON.stringify(this.model(model, modelMethod, { ...rest, vals: values })));
+      }
+      return new Response(JSON.stringify(this.model(model, modelMethod, params) ?? null));
     } catch (err) {
       const e = err as Error;
       const status = e.name === 'AccessError' ? 403 : e.name === 'UserError' ? 422 : 500;
@@ -155,7 +210,9 @@ export class FakeOdoo {
     // like odoo/api.py call_kw @18: record methods take the ids as the first positional argument
     if ('ids' in (kw ?? {})) throw Object.assign(new Error(`${modelMethod}() got an unexpected keyword argument 'ids'`), { name: 'TypeError' });
     if (RECORD_METHODS.has(modelMethod) && !Array.isArray(positional?.[0])) throw Object.assign(new Error('tuple index out of range'), { name: 'IndexError' });
-    const kwargs = RECORD_METHODS.has(modelMethod) ? { ...kw, ids: positional[0] } : kw;
+    // write(vals) is overridden as write(values) in some models (sale.order @18): only positional is safe
+    if (modelMethod === 'write' && 'vals' in (kw ?? {})) throw Object.assign(new Error("SaleOrder.write() got an unexpected keyword argument 'vals'"), { name: 'TypeError' });
+    const kwargs = RECORD_METHODS.has(modelMethod) ? { ...kw, ids: positional[0], ...(modelMethod === 'write' ? { vals: positional[1] } : {}) } : kw;
     call.model = model;
     call.modelMethod = modelMethod;
     call.kwargs = kwargs;
@@ -175,7 +232,30 @@ export class FakeOdoo {
       return Object.keys(this.fields).map((m) => ({ model: m, display_name: m }));
     }
     if (modelMethod === 'fields_get') return this.fields[model];
-    if (modelMethod === 'write' || modelMethod === 'unlink') return true;
+    if (modelMethod === 'write' || modelMethod === 'message_post' || ACTIONS.has(modelMethod)) {
+      const ids = kwargs.ids as number[];
+      const { ids: _ids, context: _ctx, ...params } = kwargs;
+      if (ACTIONS.has(modelMethod) && ids.some((id) => this.notYourTurn.has(id))) {
+        throw Object.assign(new Error('Không phải lượt duyệt của bạn.'), { name: 'UserError' });
+      }
+      if (modelMethod === 'message_post' && this.chatterFails) throw Object.assign(new Error(this.chatterFails), { name: 'UserError' });
+      if (modelMethod === 'action_approval_reject' && !String(params.reason ?? '').trim()) {
+        throw Object.assign(new Error('Please give a reason.'), { name: 'UserError' });
+      }
+      for (const id of ids) this.writes.push({ model, method: modelMethod, id, params });
+      if (modelMethod === 'write') {
+        for (const row of this.tables[model] ?? []) {
+          if (!ids.includes(row.id)) continue;
+          for (const [k, v] of Object.entries(params.vals as Record<string, unknown>)) {
+            const rel = this.fields[model]?.[k]?.relation;
+            const target = rel ? this.tables[rel]?.find((r) => r.id === v) : undefined;
+            row[k] = target ? [v, target.display_name] : v;
+          }
+        }
+      }
+      return modelMethod === 'message_post' ? 501 : true;
+    }
+    if (modelMethod === 'unlink') return true;
     if (JSON.stringify(kwargs?.domain ?? []).includes('"boom"')) {
       throw Object.assign(new Error('Boom from Odoo'), { name: 'UserError' });
     }

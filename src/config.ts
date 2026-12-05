@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { loadWrites, type WriteAllowlist } from './writes.js';
 
 export interface HiddenList {
   /** Models removed from the spec and refused by execute (BR-10). */
@@ -18,6 +19,10 @@ export interface Limits {
   defaultLimit: number;
   maxLimit: number;
   maxTotalRows: number;
+  /** BR-17: changes (records x write/action calls) one execute may propose. */
+  maxChanges: number;
+  /** BR-21: how long the confirmation dialog waits for the person. */
+  confirmTimeoutMs: number;
 }
 
 export interface Config {
@@ -37,6 +42,8 @@ export interface Config {
   specTtlMs: number;
   /** Odoo 20: refuse an API key that can also write (BR-14). Off by default (Q-12). */
   requireReadOnlyKey?: boolean;
+  /** v2: what may be written after confirmation (BR-15); null = read-only like v1. */
+  writes?: WriteAllowlist | null;
 }
 
 /**
@@ -77,14 +84,16 @@ export const DEFAULT_HIDDEN: HiddenList = {
 };
 
 export const DEFAULT_LIMITS: Limits = {
-  timeoutMs: 30_000,
-  memoryBytes: 64 * 1024 * 1024,
+  timeoutMs: 60_000,
+  memoryBytes: 128 * 1024 * 1024,
   searchMemoryBytes: 256 * 1024 * 1024,
-  maxRpc: 100,
+  maxRpc: 200,
   maxOutputBytes: 50 * 1024,
   defaultLimit: 80,
   maxLimit: 500,
-  maxTotalRows: 5_000,
+  maxTotalRows: 10_000,
+  maxChanges: 20,
+  confirmTimeoutMs: 10 * 60_000,
 };
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -142,6 +151,12 @@ export function loadHidden(path: string | undefined): HiddenList {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const log = env.ODOO_MCP_LOG;
   const specCache = env.ODOO_MCP_SPEC_CACHE;
+  const requireReadOnlyKey = env.ODOO_MCP_REQUIRE_RO_KEY === '1';
+  const writes = loadWrites(env.ODOO_MCP_WRITES?.trim() || undefined);
+  // BR-25: a read-only key cannot write, so asking for both is a mistake worth stopping for.
+  if (writes && requireReadOnlyKey) {
+    throw new Error('ODOO_MCP_WRITES and ODOO_MCP_REQUIRE_RO_KEY=1 contradict each other: a read-only key cannot write. Remove one of them.');
+  }
   return {
     url: required(env, 'ODOO_URL').replace(/\/+$/, ''),
     db: required(env, 'ODOO_DB'),
@@ -156,12 +171,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       defaultLimit: intEnv(env, 'ODOO_MCP_DEFAULT_LIMIT', DEFAULT_LIMITS.defaultLimit),
       maxLimit: intEnv(env, 'ODOO_MCP_MAX_LIMIT', DEFAULT_LIMITS.maxLimit),
       maxTotalRows: intEnv(env, 'ODOO_MCP_MAX_TOTAL_ROWS', DEFAULT_LIMITS.maxTotalRows),
+      maxChanges: intEnv(env, 'ODOO_MCP_MAX_CHANGES', DEFAULT_LIMITS.maxChanges),
+      confirmTimeoutMs: intEnv(env, 'ODOO_MCP_CONFIRM_TIMEOUT_MIN', DEFAULT_LIMITS.confirmTimeoutMs / 60_000) * 60_000,
     },
     hidden: loadHidden(env.ODOO_MCP_HIDDEN),
     logFile: log === 'off' ? null : log || join(homedir(), '.odoo-code-mode-mcp', 'audit.jsonl'),
     logDomains: env.ODOO_MCP_LOG_DOMAINS === '1',
     specCacheDir: specCache === 'off' ? null : specCache || join(homedir(), '.odoo-code-mode-mcp', 'spec-cache'),
     specTtlMs: intEnv(env, 'ODOO_MCP_SPEC_TTL_MIN', 60) * 60_000,
-    requireReadOnlyKey: env.ODOO_MCP_REQUIRE_RO_KEY === '1',
+    requireReadOnlyKey,
+    writes,
   };
 }

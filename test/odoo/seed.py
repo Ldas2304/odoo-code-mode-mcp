@@ -23,7 +23,7 @@ company_b = env['res.company'].search([('name', '=', 'Chi nhánh Đà Nẵng')],
 def user(login, name, groups, companies=None):
     u = env['res.users'].with_context(no_reset_password=True).search([('login', '=', login)])
     vals = {
-        'name': name, 'login': login, 'tz': 'Asia/Ho_Chi_Minh',
+        'name': name, 'login': login, 'tz': 'Asia/Ho_Chi_Minh', 'email': f'{login}@example.com',  # chatter notes need a sender address
         GROUPS: [(6, 0, [ref('base.group_user').id] + [ref(g).id for g in groups])],
         'company_ids': [(6, 0, (companies or company_a).ids)], 'company_id': (companies or company_a)[0].id,
     }

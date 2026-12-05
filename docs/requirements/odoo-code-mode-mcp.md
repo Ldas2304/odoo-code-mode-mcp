@@ -162,6 +162,16 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
   - `hidden.example.json` còn hở giá vốn qua `stock.quant.value`, `product.product.avg_cost/total_value` và `stock.move.price_unit`, nay đã ẩn.
 - 05/12/2026: ký v2 cùng mockup; người dùng có thể chỉnh sau (mục 10 ghi lại khi có).
 - 05/12/2026: bản nháp **v2, ghi có xác nhận** (mục 12): BR-15..BR-25, AC-20..AC-33, Q-14..Q-16; sửa giới hạn ở BR-02, BR-06.
+- 05/12/2026: **code v2** (sau khi kiểm source, xem cuối `docs/context-brief.md`). Lệch so với bản ký:
+  - BR-15, BR-16: allowlist khai cả **tham số được phép** của từng method (`kind: reason | value`); tham số khác bị chặn. Lý do: `crm.lead.action_set_lost(**values)` ghi mọi khóa được truyền.
+  - Mục 12.4: đánh dấu thua chỉ chọn **lý do thua có sẵn** (`lost_reason_id`, hộp hiện tên). Ghi chú tự do không đi qua wizard `crm.lead.lost`, vì wizard cần `create`.
+  - BR-15: danh sách method không khai được gồm thêm `write` (dùng mục `fields`), `copy_data`, `load`, `name_create`, `web_save`, `with_company`, `with_context`, `with_env`, `browse`.
+  - BR-21: mỗi **bản ghi** chạy bằng một lệnh Odoo riêng (không gộp nhiều id vào một lệnh), để kết quả nói đúng bản ghi nào đã chạy, lỗi hay chưa chạy.
+  - BR-20: client không có elicitation thì script vẫn chạy hết (các lệnh đọc trả kết quả), còn lệnh ghi được báo `writes.status: unsupported`, không ném lỗi giữa script.
+  - Q-15: ghi chú chatter cần user có email (Odoo đòi email người gửi). Thiếu email thì thay đổi vẫn giữ, kết quả nói rõ ghi chú không đăng được và vì sao.
+  - Phát hiện khi chạy IT: `sale.order.write()` ở Odoo 18 có cài Kho bị `sale_stock` override thành `write(self, values)`, nên truyền `vals=` theo tên bị lỗi. Server truyền `vals` theo vị trí trên Odoo 18, và trên Odoo 20 (JSON-2 chỉ nhận theo tên) thử `vals` rồi `values`.
+  - Thêm biến `ODOO_MCP_MAX_CHANGES` (20) và `ODOO_MCP_CONFIRM_TIMEOUT_MIN` (10) cho hai con số ở BR-17, BR-21.
+  - Server báo lỗi rõ khi đăng nhập được nhưng Odoo lỗi lúc đọc chính user đó (gặp trên một Odoo 18 có record rule tùy biến hỏng).
 
 ## 11. Hỗ trợ Odoo 20 (04/12/2026)
 

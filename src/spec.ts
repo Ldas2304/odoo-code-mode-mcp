@@ -31,6 +31,8 @@ export interface UserInfo {
 export interface Spec {
   odoo: { version: string; user: UserInfo; notes: string[] };
   readMethods: string[];
+  /** BR-24: what may be written (filled in by the core from the allowlist). */
+  writes?: Record<string, unknown>;
   models: ModelSpec[];
 }
 

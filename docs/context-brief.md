@@ -63,6 +63,14 @@ Nguồn: image `odoo:18.0` (`release.py:15` → 18.0) và `odoo:20.0` (`release.
 | security | key chỉ đọc khi ghi (20) | 20: `http/router.py:388`, `:419-426` | bearer chỉ đọc dùng cursor chỉ đọc; ghi → `ReadOnlySqlTransaction` trả về client | server không gửi lệnh ghi với key `ro_` (BR-25), Odoo chặn lần nữa | 25 |
 | controller | JSON-2 có ghi (20) | 20: `addons/rpc/controllers/json2.py:22-54` | route `/json/2/<model>/<method>`, `readonly` theo `method._readonly` | gọi method ghi như method đọc, cursor đọc-ghi vì method ghi không có `_readonly` | 21 |
 
-Thay đổi so với tài liệu yêu cầu (ghi vào mục 10 khi code xong):
+Kiểm thêm khi chạy integration test v2 (05/12/2026):
+
+| Layer | Symbol | Source (file:line) | Hành vi gốc | Dùng thế nào | BR |
+|---|---|---|---|---|---|
+| model | `sale.order.write(values)` | 18: `addons/sale_stock/models/sale_order.py:125`, `sale_project/models/sale_order.py:286` (gốc `sale/models/sale_order.py:1016` vẫn là `vals`) | override đổi tên tham số; tên ngoài cùng trong MRO thắng, nên truyền `vals=` theo tên → `TypeError` | Odoo 18: `vals` theo vị trí sau `ids`; Odoo 20 (JSON-2 chỉ theo tên): thử `vals`, lỗi tên thì `values` | 21 |
+| method | `message_post` | 18: `addons/mail/models/mail_thread.py:2934` | user không có email → `UserError("Unable to send message, please configure the sender's email address.")` | best-effort: thay đổi giữ nguyên, kết quả có `chatter: failed` và `chatterError`; seed thử đặt email cho user | 21 |
+| rule | `res.partner` ghi | 18: ACL của `base`/`sales_team` | kế toán thử không có quyền sửa liên hệ → `AccessError` dù allowlist cho phép | đúng thiết kế (BR-03); IT ghi trên `sale.order.client_order_ref` | 03 |
+
+Thay đổi so với tài liệu yêu cầu (đã ghi vào mục 10):
 - BR-16: allowlist khai **tham số được phép** cho từng method; tham số khác bị chặn. Lý do: `action_set_lost(**additional_values)` ghi mọi khóa, nên chỉ khóa tên method là chưa đủ.
 - Mục 12.4: đánh dấu thua chỉ chọn **lý do thua có sẵn** (`lost_reason_id`, hộp hiện tên lý do). Ghi chú tự do không đi qua wizard.
