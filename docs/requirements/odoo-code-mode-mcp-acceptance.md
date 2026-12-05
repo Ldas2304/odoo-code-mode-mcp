@@ -194,7 +194,7 @@ Sau khi sửa: **160 UT** và **48 IT** đạt (2 bỏ qua như trên). Test AC-
 ### Khoảng trống v2
 
 - **G-04** AC-24 và AC-33 chưa chạy trên Odoo thật vì chưa cài CRM và Dự án (Q-16 hoãn). Khi người dùng mở Q-16, chạy thêm IT và MC cho hai AC này.
-- **G-05** IT để lại phiếu chờ duyệt trong `ocm_mla`, nên lần thử tay sau AI thấy nhiều phiếu hơn dự kiến. Cần dọn phiếu cũ trước khi thử tay, hoặc cho IT tự hủy phiếu nó tạo.
+- ~~**G-05** IT để lại phiếu chờ duyệt trong `ocm_mla`, nên lần thử tay sau AI thấy nhiều phiếu hơn dự kiến.~~ Đã xử lý ngày 05/12/2026 (commit `152c1b0`): khi chạy xong, IT tự rút các phiếu nó tạo mà còn chờ về nháp. 12 phiếu cũ đã được rút. Chạy lại IT ghi: 11 đạt, sau đó `ocm_mla` không còn phiếu chờ nào. Lần thử tay sau cần tạo phiếu chờ mới.
 - **G-06** Claude Desktop không có elicitation (Q-14): người dùng Desktop chỉ đọc; muốn duyệt hay chuyển stage thì dùng Claude Code. Đây là giới hạn của client, server đã xử lý đúng theo BR-20.
 
 ## Chữ ký
