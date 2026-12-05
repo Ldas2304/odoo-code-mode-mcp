@@ -21,7 +21,7 @@ Mọi cấu hình đều là biến môi trường của tiến trình server. V
 | `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | File nhật ký, mỗi lần `execute` một dòng. `off` để tắt |
 | `ODOO_MCP_LOG_DOMAINS` | tắt | `1` để ghi cả domain vào nhật ký, chỉ dùng khi gỡ lỗi |
 
-Một dòng nhật ký gồm: thời điểm, số lần gọi Odoo, các model đã đọc, số dòng, thời gian chạy, loại lỗi nếu có. Lần chạy có đề xuất ghi thì có thêm mục `writes`: người dùng chọn gì (`accepted`, `declined`, `cancelled`, `timeout`, `unsupported`, `empty-reason`, `not-asked`) và với từng thay đổi là model, thao tác, id bản ghi, kết quả. Nhật ký không có API key, không có dữ liệu đọc được, không có giá trị trường hay nội dung lý do, và không có domain (trừ khi bật `ODOO_MCP_LOG_DOMAINS`).
+Một dòng nhật ký gồm: thời điểm, số lần gọi Odoo, các model đã đọc, số dòng, thời gian chạy, loại lỗi nếu có. Lần chạy có đề xuất ghi thì có thêm mục `writes`: người dùng chọn gì (`accepted`, `declined`, `cancelled`, `timeout`, `unsupported`, `empty-reason`, `not-asked`) và với từng thay đổi là model, thao tác, id bản ghi, kết quả. Khi người dùng đồng ý, server ghi thêm một dòng `phase: before-run` (model, thao tác, các id) **trước** lệnh ghi đầu tiên, để nếu server bị tắt giữa chừng vẫn biết đã có lệnh ghi được duyệt. Nhật ký không có API key, không có dữ liệu đọc được, không có giá trị trường hay nội dung lý do, và không có domain (trừ khi bật `ODOO_MCP_LOG_DOMAINS`).
 
 ## Spec
 

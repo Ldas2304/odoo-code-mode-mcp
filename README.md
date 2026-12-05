@@ -207,10 +207,10 @@ Point `ODOO_MCP_WRITES` to a JSON file that lists, per model, the fields `odoo.w
 }
 ```
 
-- A script calls `odoo.write('crm.lead', [12], { stage_id: 3 })` or `odoo.action('mla.request', 'action_approval_reject', [11], { reason: '…' })`. Anything outside the file is refused inside the sandbox; private methods and `create`, `copy`, `unlink`, `write`, `sudo`, `with_user`… cannot be listed at all.
+- A script calls `odoo.write('crm.lead', [12], { stage_id: 3 })` or `odoo.action('mla.request', 'action_approval_reject', [11], { reason: '…' })`. Anything outside the file is refused inside the sandbox; private methods and `create`, `copy`, `unlink`, `write`, `update`, `sudo`, `with_user`… cannot be listed at all.
 - When the script ends, the server reads each record's name, the `display` fields and the old values with the user's rights, and asks the client to show one dialog. A `"kind": "reason"` argument is an editable box pre-filled with the AI's draft.
-- On acceptance the changes run one by one with the user's key; the first Odoo error stops the rest. Odoo's own rights and checks apply as usual (for example "not your turn to approve"). A note "done through the AI assistant" is posted in the chatter of each changed record (`"chatterNote": false` turns it off).
-- The audit log records the choice (accepted, declined, closed, timed out, unsupported) and the outcome of each change, without field values or reasons.
+- On acceptance the changes run one by one with the user's key; the first Odoo error stops the rest. A method that answers with a form asking for more input (a wizard) counts as not done, and each call has 60 s. Numbers are shown with every digit and datetimes are marked UTC. Odoo's own rights and checks apply as usual (for example "not your turn to approve"). A note "done through the AI assistant" is posted in the chatter of each changed record (`"chatterNote": false` turns it off).
+- The audit log records the choice (accepted, declined, closed, timed out, unsupported) and the outcome of each change, without field values or reasons. An accepted batch gets a `before-run` line before the first change runs.
 
 > [!NOTE]
 > The dialog needs a client with MCP form elicitation, such as Claude Code. Claude Desktop does not support it today (checked with [`scripts/elicitation-probe.mjs`](scripts/elicitation-probe.mjs)), so Desktop users can read but not write. An Odoo 20 read-only key also turns writes off.
@@ -232,7 +232,7 @@ npm run seed:mla -- <path>/multi_level_approval   # database ocm_mla for the wri
 
 Both keep their data in a Docker volume, and `npm run seed` can be run again safely. The same integration tests run on each seeded version; a version without keys is skipped.
 
-When the test Odoo runs on another machine and listens only on its own `127.0.0.1`, start the server through [`scripts/ssh-tunnel.mjs`](scripts/ssh-tunnel.mjs) (command `node`, that script as argument, plus `OCM_SSH_HOST`, `OCM_SSH_LOCAL_PORT` and `ODOO_URL=http://127.0.0.1:<local port>`): it opens an SSH tunnel for as long as the server runs, without opening any port on the network.
+When the test Odoo runs on another machine and listens only on its own `127.0.0.1`, start the server through [`scripts/ssh-tunnel.mjs`](scripts/ssh-tunnel.mjs) (command `node`, that script as argument, plus `OCM_SSH_HOST`, `OCM_SSH_LOCAL_PORT` and `ODOO_URL=http://127.0.0.1:<local port>`): it opens an SSH tunnel for as long as the server runs, without opening any port on the network. A local port that is already open is reused only if it answers as Odoo; otherwise the script stops, since whatever listens there would see the API key. If the script is killed hard, a small guard process closes the tunnel.
 
 | Path | Contents |
 |---|---|

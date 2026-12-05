@@ -8,6 +8,8 @@ Lỗi trả về dưới dạng `{ name, message }`. Trong script, lỗi đượ
 |---|---|---|
 | `ReadOnlyError` | Gọi method không nằm trong 7 method đọc qua `odoo.call`; hoặc gọi `odoo.write`/`odoo.action` khi ghi đang tắt (không có allowlist, hay key chỉ đọc của Odoo 20) | `res.partner.write is blocked: this server is read-only. Allowed: ...` |
 | `WriteBlockedError` | `odoo.write`/`odoo.action` ngoài allowlist: model, trường, method hay tham số không được khai | `Field crm.lead.expected_revenue cannot be changed through this server. Writable fields of crm.lead: stage_id.` |
+| `NeedsOdooScreen` (trong `writes.changes`) | Method được duyệt nhưng Odoo mở một form hỏi thêm (wizard) thay vì làm xong. Không có gì được xác nhận trong form đó; các thay đổi sau trong lô không chạy. Người dùng làm thao tác này trực tiếp trong Odoo | `Odoo opened a form asking for more input instead of finishing "Duyệt"; nothing was confirmed there. The user has to do this one in Odoo.` |
+| `TimeoutError` (trong `writes.changes`) | Odoo không trả lời một lệnh ghi trong 60 giây. Không chắc lệnh đã chạy hay chưa; các thay đổi sau không chạy. Mở bản ghi trong Odoo để kiểm tra | `Odoo did not answer within 60 s; this change may or may not have been made. Check the record in Odoo.` |
 | `HiddenError` | Đụng tới model hay trường trong danh sách ẩn | `Field hr.employee.wage is hidden by the administrator and cannot be read.` |
 | `FieldError` | Trường không có trong spec: gõ sai tên, hoặc user không được xem | `Field sale.order.nope is unknown, hidden, or not readable for you. Use the search tool...` |
 | `AccessError` | Model không có trong spec, hoặc công ty ngoài quyền trong `context` | `Model x.y does not exist or you are not allowed to read it.` |
