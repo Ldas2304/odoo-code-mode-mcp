@@ -61,9 +61,11 @@ d('Odoo %i writes', (major, { coreFor, direct, keys }) => {
     expect(note.author_id[1]).toBe('Trần Thị Kế');
   });
 
+  // Company settings: only system administrators may write them (contacts are no longer a safe
+  // example once CRM is installed, which lets salespeople edit contacts).
   it('BR-03: Odoo refuses a write the user has no right to, even when the allowlist allows it', async () => {
-    const core = await coreFor(writer, { writes: parseWrites({ models: { 'res.partner': { fields: ['ref'] } } }) });
-    const out = await core.execute(`return await odoo.write('res.partner', [1], { ref: 'NOPE' })`, person(accept()));
+    const core = await coreFor(writer, { writes: parseWrites({ models: { 'res.company': { fields: ['phone'] } } }) });
+    const out = await core.execute(`return await odoo.write('res.company', [1], { phone: '000' })`, person(accept()));
     expect(out.writes?.status).toBe('partial');
     expect(out.writes?.changes[0]).toMatchObject({ status: 'error', error: { name: 'AccessError' } });
   });
