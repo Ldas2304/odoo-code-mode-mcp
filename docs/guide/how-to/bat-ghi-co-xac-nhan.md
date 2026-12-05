@@ -32,7 +32,7 @@ Mỗi model có ba mục:
 
 Phải khai rõ tham số vì có method ghi mọi thứ được truyền vào. `crm.lead.action_set_lost(**values)` là ví dụ: nếu không khóa, AI có thể truyền thêm `user_id` hay `expected_revenue`. File mẫu chỉ cho `lost_reason_id`.
 
-Những method sau **không khai được**, server báo lỗi và không khởi động: method bắt đầu bằng `_`, `create`, `copy`, `unlink`, `write` (dùng `fields` thay thế), `load`, `name_create`, `web_save`, `sudo`, `with_user`, `with_company`, `with_context`, `with_env`.
+Những method sau **không khai được**, server báo lỗi và không khởi động: method bắt đầu bằng `_`, `create`, `copy`, `unlink`, `write` (dùng `fields` thay thế), `update`, `load`, `name_create`, `web_save`, `web_save_multi`, `sudo`, `with_user`, `with_company`, `with_context`, `with_env`.
 
 Không muốn ghi chú vào chatter thì thêm `"chatterNote": false`. Muốn đổi câu ghi chú thì đặt `"chatterNote": "câu của công ty"`.
 
