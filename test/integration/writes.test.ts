@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { Config } from '../../src/config.js';
 import { DEFAULT_HIDDEN, DEFAULT_LIMITS } from '../../src/config.js';
 import { CodeModeCore } from '../../src/core.js';
@@ -120,15 +120,26 @@ describe.skipIf(!mla)('Odoo 18 approvals through the assistant (ocm_mla)', () =>
     await client.authenticate();
     return client.call(model, method, params);
   };
+  /** Every request this file creates; those still pending at the end are withdrawn. */
+  const created: number[] = [];
   /** Fresh requests by the requester, submitted, so each test starts from "pending". */
   const newRequests = async (amounts: number[]): Promise<number[]> => {
     // Odoo 18 create() takes its list positionally; `ids` is the client's first positional slot.
     const ids = (await direct('requester', 'mla.request', 'create', {
       ids: amounts.map((amount, i) => ({ title: `OCM test ${Date.now()}-${i}`, amount, type_id: k.type_id })) as never,
     })) as number[];
+    created.push(...ids);
     await direct('requester', 'mla.request', 'action_approval_submit', { ids });
     return ids;
   };
+  // Leave no pending requests behind: a later manual test would otherwise see them in the
+  // approver's queue (G-05). Withdrawn requests go back to draft.
+  afterAll(async () => {
+    if (!created.length) return;
+    const rows = (await direct('admin', 'mla.request', 'read', { ids: created, fields: ['approval_state'] })) as { id: number; approval_state: string }[];
+    const pending = rows.filter((r) => r.approval_state === 'pending').map((r) => r.id);
+    if (pending.length) await direct('requester', 'mla.request', 'action_approval_cancel', { ids: pending });
+  });
   const states = async (ids: number[]) =>
     ((await direct('admin', 'mla.request', 'read', { ids, fields: ['approval_state'] })) as { id: number; approval_state: string }[])
       .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
