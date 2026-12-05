@@ -172,6 +172,15 @@ Cột "Kiểm bằng": UT là unit test (vitest, Odoo giả), IT là integration
   - Phát hiện khi chạy IT: `sale.order.write()` ở Odoo 18 có cài Kho bị `sale_stock` override thành `write(self, values)`, nên truyền `vals=` theo tên bị lỗi. Server truyền `vals` theo vị trí trên Odoo 18, và trên Odoo 20 (JSON-2 chỉ nhận theo tên) thử `vals` rồi `values`.
   - Thêm biến `ODOO_MCP_MAX_CHANGES` (20) và `ODOO_MCP_CONFIRM_TIMEOUT_MIN` (10) cho hai con số ở BR-17, BR-21.
   - Server báo lỗi rõ khi đăng nhập được nhưng Odoo lỗi lúc đọc chính user đó (gặp trên một Odoo 18 có record rule tùy biến hỏng).
+- 05/12/2026: **rà chéo v2 với Gemini** (bản `git archive` sạch key; Claude kiểm từng điểm trên code trước khi sửa). Gemini nêu 8 điểm, sửa cả 8, mỗi điểm có test hồi quy:
+  - tham số hay method tên `toString`, `constructor`… lọt qua kiểm tra allowlist và không hiện trong hộp (Odoo sẽ báo trường không tồn tại nên không ghi được trường thật, nhưng vẫn là lỗ hổng);
+  - một id không đọc được làm cả lô đọc bị lỗi, hộp mất tên và giá trị cũ của các bản ghi hợp lệ;
+  - giá trị mới bị bỏ thẻ HTML và cắt ở 120 ký tự, nên hộp có thể hiện khác cái sẽ ghi. Nay hiện đủ, trên một dòng; chữ tối đa 2.000 ký tự; không ghi trường HTML;
+  - chuỗi có xuống dòng giả được một dòng thay đổi khác trong hộp;
+  - ẩn `display_name` mà không khai trường hiển thị thì lệnh đọc cho hộp gửi danh sách trường rỗng (Odoo trả mọi trường);
+  - cùng một trường đổi hai lần thì hộp hiện sai giá trị cũ ở lần hai;
+  - hủy tool call sau khi đồng ý chưa dừng các thay đổi còn lại;
+  - ô lý do không có nháp vẫn gửi `default: ""` trái với `minLength: 1`.
 
 ## 11. Hỗ trợ Odoo 20 (04/12/2026)
 
