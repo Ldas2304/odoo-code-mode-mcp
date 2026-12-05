@@ -306,7 +306,16 @@ describe('dialog and run (BR-17..BR-21)', () => {
     await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 3 })`, person(accept(), false));
     const text = readFileSync(logFile, 'utf8');
     const lines = text.trim().split('\n').map((l) => JSON.parse(l));
+    // BR-23: a line before the first change runs, then the outcome
     expect(lines[0].writes).toEqual({
+      choice: 'accepted',
+      phase: 'before-run',
+      commands: [
+        { model: 'mla.request', op: 'action_approval_approve', ids: [7, 99, 9] },
+        { model: 'mla.request', op: 'action_approval_reject', ids: [11] },
+      ],
+    });
+    expect(lines[1].writes).toEqual({
       choice: 'accepted',
       changes: [
         { model: 'mla.request', op: 'action_approval_approve', id: 7, status: 'done', chatter: 'posted' },
@@ -315,8 +324,9 @@ describe('dialog and run (BR-17..BR-21)', () => {
         { model: 'mla.request', op: 'action_approval_reject', id: 11, status: 'not_run' },
       ],
     });
-    expect(lines[1].writes.choice).toBe('declined');
-    expect(lines[2].writes.choice).toBe('unsupported');
+    expect(lines[2].writes.choice).toBe('declined');
+    expect(lines[3].writes.choice).toBe('unsupported');
+    expect(lines).toHaveLength(4); // no "before-run" line when nothing was accepted
     expect(text).not.toContain('bí mật');
     expect(text).not.toContain('stage_id');
     expect(text).not.toContain(config.apiKey);
@@ -363,6 +373,56 @@ describe('write parameter names', () => {
     const out = await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 3 })`, person(accept()));
     expect(out.writes).toMatchObject({ status: 'done', changes: [{ status: 'done', chatter: 'failed', chatterError: expect.stringContaining('email') }] });
     expect(out.writes?.message).toContain('could not be posted');
+  });
+});
+
+describe('second review fixes (05/12/2026)', () => {
+  it('numbers in the dialog keep every digit; datetimes say UTC', async () => {
+    const fake = new FakeOdoo();
+    fake.fields['crm.lead'].probability = { type: 'float', string: 'Probability', store: true };
+    fake.fields['crm.lead'].date_deadline = { type: 'datetime', string: 'Deadline', store: true };
+    const writes = parseWrites({ models: { 'crm.lead': { fields: ['probability', 'date_deadline'] } } });
+    const { core } = await makeCore(fake, { writes });
+    const p = person({ action: 'decline' });
+    await core.execute(`await odoo.write('crm.lead', [12], { probability: 0.0004, date_deadline: '2026-12-05 02:00:00' })`, p);
+    expect(p.asked[0].message).toContain('→ 0,0004');
+    expect(p.asked[0].message).toContain('→ 2026-12-05 02:00:00 (UTC)');
+  });
+
+  it('control, bidi and zero-width characters, quotes and long space runs cannot disguise a change', async () => {
+    const { core } = await makeCore(new FakeOdoo(), { writes: parseWrites({ models: { 'crm.lead': { fields: ['name', 'stage_id'] } } }) });
+    const p = person({ action: 'decline' });
+    const name = 'A\u202eB\u200bC\u0085D\u009bE" · Stage: x' + ' '.repeat(500) + 'F';
+    await core.execute(`await odoo.write('crm.lead', [12], { name: ${JSON.stringify(name)}, stage_id: 3 })`, p);
+    const line = p.asked[0].message.split('\n').find((l) => l.startsWith('1. '))!;
+    expect(line).not.toMatch(/[\u202e\u200b\u0085\u009b]/);
+    expect(line).toContain('\\" · Stage: x');
+    expect(line).toContain('[500×␠]');
+    expect(line).toContain('Stage: Đề xuất → Đàm phán');
+  });
+
+  it('a method that opens a wizard is reported as not done, with no chatter note, and stops the batch', async () => {
+    const { core, fake } = await withWrites();
+    fake.actionResult = { type: 'ir.actions.act_window', res_model: 'crm.lead.lost', target: 'new' };
+    const out = await core.execute(`await odoo.action('crm.lead', 'action_set_won', [12, 13])`, person(accept()));
+    expect(out.writes).toMatchObject({
+      status: 'partial',
+      changes: [{ status: 'error', error: { name: 'NeedsOdooScreen' } }, { status: 'not_run' }],
+    });
+    expect(fake.writes.map((w) => w.method)).toEqual(['action_set_won']);
+  });
+
+  it('other returned actions (e.g. a notification) count as done', async () => {
+    const { core, fake } = await withWrites();
+    fake.actionResult = { type: 'ir.actions.client', tag: 'display_notification' };
+    const out = await core.execute(`await odoo.action('crm.lead', 'action_set_won', [12])`, person(accept()));
+    expect(out.writes?.status).toBe('done');
+  });
+
+  it('update and web_save_multi cannot be declared', () => {
+    for (const m of ['update', 'web_save_multi']) {
+      expect(() => parseWrites({ models: { 'crm.lead': { methods: { [m]: { label: 'x' } } } } }), m).toThrow();
+    }
   });
 });
 
