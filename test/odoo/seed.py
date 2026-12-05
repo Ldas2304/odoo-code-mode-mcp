@@ -38,7 +38,30 @@ users = {
     'accountant': user('accountant', 'Trần Thị Kế', ['account.group_account_invoice', 'sales_team.group_sale_salesman_all_leads', 'purchase.group_purchase_user', 'stock.group_stock_user']),
     'stock_only': user('stock_only', 'Lê Văn Kho', ['stock.group_stock_user']),
     'two_companies': user('two_companies', 'Phạm Hai Nơi', ['sales_team.group_sale_salesman_all_leads'], company_a | company_b),
+    'project_user': user('project_user', 'Hoàng Thị Dự Án', ['project.group_project_user']),
 }
+
+# v2 writes (AC-24): an opportunity of sales_own in the first pipeline stage.
+crm_stages = env['crm.stage'].search([], order='sequence, id')
+lead = env['crm.lead'].search([('name', '=', 'OCM Lắp đặt kho')], limit=1) or env['crm.lead'].create({
+    'name': 'OCM Lắp đặt kho', 'type': 'opportunity', 'user_id': users['sales_own'].id, 'partner_id': ref('base.res_partner_2').id,
+})
+lead.write({'stage_id': crm_stages[0].id, 'user_id': users['sales_own'].id})
+
+# v2 writes (AC-33): a project with three stages and one task of project_user in the first.
+project = env['project.project'].search([('name', '=', 'OCM Dự án thử')], limit=1) or env['project.project'].create({
+    'name': 'OCM Dự án thử', 'privacy_visibility': 'followers',
+})
+task_stages = env['project.task.type'].search([('project_ids', 'in', project.ids)], order='sequence, id')
+if not task_stages:
+    task_stages = env['project.task.type'].create([
+        {'name': name, 'sequence': i, 'project_ids': [(4, project.id)]} for i, name in enumerate(['Cần làm', 'Đang làm', 'Xong'])
+    ])
+project.message_subscribe(partner_ids=users['project_user'].partner_id.ids)
+task = env['project.task'].search([('name', '=', 'OCM Lắp máy chủ'), ('project_id', '=', project.id)], limit=1) or env['project.task'].create({
+    'name': 'OCM Lắp máy chủ', 'project_id': project.id, 'user_ids': [(6, 0, users['project_user'].ids)],
+})
+task.write({'stage_id': task_stages[0].id})
 
 # Sales orders owned by sales_own (AC-03): two confirmed this month (only on the first run).
 first_run = not env['sale.order'].search_count([('user_id', '=', users['sales_own'].id)])
@@ -76,6 +99,8 @@ for login, u in users.items():
 if odoo.release.version_info[0] >= 20:
     # a read/write key, to check that the server refuses it
     keys['users']['accountant_rw'] = dict(keys['users']['accountant'], key=new_key(users['accountant'], readonly=False))
+    for login in ('sales_own', 'project_user'):  # v2 writes on Odoo 20 need read/write keys
+        keys['users'][f'{login}_rw'] = dict(keys['users'][login], key=new_key(users[login], readonly=False))
 env.cr.commit()
 with open('/tmp/keys.json', 'w') as f:
     json.dump(keys, f)
