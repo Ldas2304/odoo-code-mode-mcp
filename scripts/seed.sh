@@ -17,7 +17,7 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 $DC exec -T db pg_isready -h 127.0.0.1 -U odoo -q || { echo "Postgres did not start" >&2; exit 1; }
-MODULES=(sale_management purchase stock account hr)
+MODULES=(sale_management purchase stock account hr crm project)
 # Only install what is missing: re-installing loads the demo data again and can fail on
 # records the tests changed. A missing database counts as nothing installed.
 INSTALLED=$($DC exec -T db psql -U odoo -d ocm_demo -tAc \
