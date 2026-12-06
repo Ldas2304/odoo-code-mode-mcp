@@ -61,9 +61,11 @@ d('Odoo %i writes', (major, { coreFor, direct, keys }) => {
     expect(note.author_id[1]).toBe('Trần Thị Kế');
   });
 
+  // Company settings: only system administrators may write them (contacts are no longer a safe
+  // example once CRM is installed, which lets salespeople edit contacts).
   it('BR-03: Odoo refuses a write the user has no right to, even when the allowlist allows it', async () => {
-    const core = await coreFor(writer, { writes: parseWrites({ models: { 'res.partner': { fields: ['ref'] } } }) });
-    const out = await core.execute(`return await odoo.write('res.partner', [1], { ref: 'NOPE' })`, person(accept()));
+    const core = await coreFor(writer, { writes: parseWrites({ models: { 'res.company': { fields: ['phone'] } } }) });
+    const out = await core.execute(`return await odoo.write('res.company', [1], { phone: '000' })`, person(accept()));
     expect(out.writes?.status).toBe('partial');
     expect(out.writes?.changes[0]).toMatchObject({ status: 'error', error: { name: 'AccessError' } });
   });
@@ -75,6 +77,63 @@ d('Odoo %i writes', (major, { coreFor, direct, keys }) => {
     expect(out.writes?.status).toBe('declined');
     const [after] = (await direct('admin', 'sale.order', 'read', { ids: [order.id], fields: ['client_order_ref'] })) as { client_order_ref: string | false }[];
     expect(after.client_order_ref).toBe(order.client_order_ref);
+  });
+
+  // Q-16: CRM and Project are seeded (scripts/seed.sh); the example allowlist is used as shipped.
+  const rw = (login: string) => (major >= 20 ? `${login}_rw` : login);
+  /** Direct write / create as a user, for test setup: Odoo 18 takes vals positionally, JSON-2 by name. */
+  const directWrite = (login: string, model: string, id: number, vals: Record<string, unknown>) =>
+    major >= 20 ? direct(login, model, 'write', { ids: [id], vals }) : direct(login, model, 'write', { ids: [id] }, [vals]);
+  const directCreate = async (login: string, model: string, vals: Record<string, unknown>): Promise<number> => {
+    const out = major >= 20 ? await direct(login, model, 'create', { vals_list: [vals] }) : await direct(login, model, 'create', {}, [[vals]]);
+    return Array.isArray(out) ? (out as number[])[0] : (out as number);
+  };
+  /** Puts the seeded record back in its first stage; returns it with the first two stages. */
+  const stageMove = async (model: 'crm.lead' | 'project.task', login: string, name: string) => {
+    const [rec] = (await direct('admin', model, 'search_read', { domain: [['name', '=', name]], fields: ['id', model === 'project.task' ? 'project_id' : 'stage_id'], limit: 1 })) as { id: number; project_id?: [number, string] }[];
+    expect(rec, `${name} is seeded`).toBeTruthy();
+    const stages = (await direct('admin', model === 'crm.lead' ? 'crm.stage' : 'project.task.type', 'search_read', {
+      domain: model === 'crm.lead' ? [] : [['project_ids', 'in', [rec.project_id![0]]]], fields: ['id', 'name'], order: 'sequence, id', limit: 2,
+    })) as { id: number; name: string }[];
+    await directWrite(rw(login), model, rec.id, { stage_id: stages[0].id });
+    return { id: rec.id, from: stages[0], to: stages[1] };
+  };
+
+  it('AC-24: a salesperson moves an opportunity to the next stage; the dialog shows stage names, old → new', async () => {
+    const { id, from, to } = await stageMove('crm.lead', 'sales_own', 'OCM Lắp đặt kho');
+    const core = await coreFor(rw('sales_own'), { writes: EXAMPLE });
+    const p = person(accept());
+    const out = await core.execute(`return await odoo.write('crm.lead', [${id}], { stage_id: ${to.id} })`, p);
+    expect(out.ok).toBe(true);
+    expect(p.asked[0].message).toContain(`${from.name} → ${to.name}`);
+    expect(out.writes).toMatchObject({ status: 'done', changes: [{ status: 'done', chatter: 'posted' }] });
+    const [after] = (await direct('admin', 'crm.lead', 'read', { ids: [id], fields: ['stage_id'] })) as { stage_id: [number, string] }[];
+    expect(after.stage_id[0]).toBe(to.id);
+  });
+
+  it('AC-33: a project member moves a task to the next stage', async () => {
+    const { id, from, to } = await stageMove('project.task', 'project_user', 'OCM Lắp máy chủ');
+    const core = await coreFor(rw('project_user'), { writes: EXAMPLE });
+    const p = person(accept());
+    const out = await core.execute(`return await odoo.write('project.task', [${id}], { stage_id: ${to.id} })`, p);
+    expect(out.ok).toBe(true);
+    expect(p.asked[0].message).toContain(`${from.name} → ${to.name}`);
+    expect(out.writes).toMatchObject({ status: 'done', changes: [{ status: 'done' }] });
+    const [after] = (await direct('admin', 'project.task', 'read', { ids: [id], fields: ['stage_id'] })) as { stage_id: [number, string] }[];
+    expect(after.stage_id[0]).toBe(to.id);
+  });
+
+  it('crm.lead.action_set_lost with an existing lost reason: the dialog names the reason; the lead is lost', async () => {
+    const [reason] = (await direct('admin', 'crm.lost.reason', 'search_read', { domain: [], fields: ['id', 'name'], limit: 1 })) as { id: number; name: string }[];
+    expect(reason, 'a lost reason exists').toBeTruthy();
+    const id = await directCreate(rw('sales_own'), 'crm.lead', { name: `OCM thua ${Date.now()}`, type: 'opportunity' });
+    const core = await coreFor(rw('sales_own'), { writes: EXAMPLE });
+    const p = person(accept());
+    const out = await core.execute(`return await odoo.action('crm.lead', 'action_set_lost', [${id}], { lost_reason_id: ${reason.id} })`, p);
+    expect(p.asked[0].message).toContain(reason.name);
+    expect(out.writes).toMatchObject({ status: 'done', changes: [{ status: 'done' }] });
+    const [after] = (await direct('admin', 'crm.lead', 'search_read', { domain: [['id', '=', id], ['active', 'in', [true, false]]], fields: ['active', 'lost_reason_id'] })) as { active: boolean; lost_reason_id: [number, string] }[];
+    expect(after).toMatchObject({ active: false, lost_reason_id: [reason.id, expect.any(String)] });
   });
 
   it.runIf(major >= 20)('AC-31: allowlist with a read-only key → writes off, spec says why, reads still work', async () => {

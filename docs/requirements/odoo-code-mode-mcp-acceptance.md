@@ -147,7 +147,7 @@ Cột "Kiểm bằng": UT là `npm test` (Odoo giả, client giả có và khôn
 | AC-21 Duyệt 2, từ chối 1 trong một hộp | **Đạt** | UT; IT Odoo 18 (`ocm_mla`): một hộp 3 dòng, lý do đã sửa tới Odoo, chatter đứng tên người duyệt. MC (bảng dưới) |
 | AC-22 Từ chối trong hộp | **Đạt** | UT, IT: không phiếu nào đổi; kết quả dặn AI không tự gửi lại. MC: `claude -p` (không có người) tự hủy hộp, không ghi gì, AI báo đúng là người dùng chưa đồng ý |
 | AC-23 Duyệt phiếu không phải lượt mình | **Đạt** | UT, IT Odoo 18: hộp vẫn hiện, Odoo từ chối, phiếu không đổi, các lệnh sau trong lô không chạy. IT trên cả 18 và 20: allowlist cho ghi `res.partner` nhưng user không có quyền thì Odoo báo `AccessError` (BR-03) |
-| AC-24 Chuyển stage cơ hội CRM | **Đạt ở UT, chưa chạy IT/MC** | UT: hộp hiện tên stage cũ → mới, đồng ý thì ghi. Chưa cài CRM vào Odoo thử vì Q-16 hoãn |
+| AC-24 Chuyển stage cơ hội CRM | **Đạt** | UT: hộp hiện tên stage cũ → mới, đồng ý thì ghi. IT trên Odoo 18 và 20 (bổ sung sau khi cài CRM, Q-16): nhân viên kinh doanh `sales_own` chuyển "OCM Lắp đặt kho" sang stage kế tiếp bằng allowlist mẫu; hộp hiện "stage cũ → stage mới" bằng tên, stage đổi trong Odoo, chatter có ghi chú. Thêm IT `action_set_lost` với lý do thua có sẵn: hộp hiện tên lý do, cơ hội chuyển sang thua |
 | AC-25 Ghi trường ngoài allowlist | **Đạt** | UT: bị chặn trong sandbox, Odoo giả không nhận request nào |
 | AC-26 21 thay đổi | **Đạt** | UT: dừng, không hộp nào hiện, lỗi bảo chia nhỏ |
 | AC-27 Client không có elicitation | **Đạt** | UT: lệnh ghi báo `writes.status: unsupported`, lệnh đọc vẫn chạy. Trên thực tế: Claude Desktop không có elicitation (Q-14), nên dùng Desktop chỉ đọc được |
@@ -156,7 +156,7 @@ Cột "Kiểm bằng": UT là `npm test` (Odoo giả, client giả có và khôn
 | AC-30 `spec.writes` | **Đạt** | UT: liệt kê đúng allowlist và giới hạn 20; model database không có thì không hiện |
 | AC-31 Odoo 20, key chỉ đọc | **Đạt** | UT; IT Odoo 20: ghi tắt, spec ghi lý do, đọc vẫn chạy. Cùng `ODOO_MCP_REQUIRE_RO_KEY=1` thì không khởi động (UT) |
 | AC-32 Giới hạn mới | **Đạt** | UT: 200 lần gọi chạy, lần 201 dừng; 9.000 dòng chạy, quá 10.000 dừng; mặc định 60 giây, 128 MB, 200 lần gọi, 10.000 dòng |
-| AC-33 Chuyển stage công việc dự án | **Chưa chạy** | Chưa cài app Dự án vì Q-16 hoãn. Cùng đường code với AC-24 (`write` trường `stage_id` có trường hiển thị) |
+| AC-33 Chuyển stage công việc dự án | **Đạt** | IT trên Odoo 18 và 20: nhân viên dự án `project_user` chuyển công việc "OCM Lắp máy chủ" từ "Cần làm" sang stage kế tiếp; hộp hiện tên stage cũ → mới, stage đổi trong Odoo |
 
 Ngoài các AC: IT trên cả Odoo 18 và 20 ghi `client_order_ref` của một đơn bán bằng user kế toán. Thay đổi được ghi, chatter có ghi chú "qua trợ lý AI" đứng tên kế toán (Q-15). Từ chối trong hộp thì đơn không đổi.
 
@@ -193,7 +193,7 @@ Sau khi sửa: **160 UT** và **48 IT** đạt (2 bỏ qua như trên). Test AC-
 
 ### Khoảng trống v2
 
-- **G-04** AC-24 và AC-33 chưa chạy trên Odoo thật vì chưa cài CRM và Dự án (Q-16 hoãn). Khi người dùng mở Q-16, chạy thêm IT và MC cho hai AC này.
+- ~~**G-04** AC-24 và AC-33 chưa chạy trên Odoo thật vì chưa cài CRM và Dự án.~~ Đóng ngày 05/12/2026: người dùng chọn cài trước khi ký. Seed cài thêm `crm`, `project`, user `project_user`, một cơ hội và một công việc thử. AC-24, AC-33 và `action_set_lost` đạt bằng IT trên cả hai bản. Sau khi cài CRM, kế toán sửa được liên hệ, nên test BR-03 chuyển sang thông tin công ty (chỉ quản trị hệ thống được sửa). Toàn bộ IT: **54 đạt, 2 bỏ qua**.
 - ~~**G-05** IT để lại phiếu chờ duyệt trong `ocm_mla`, nên lần thử tay sau AI thấy nhiều phiếu hơn dự kiến.~~ Đã xử lý ngày 05/12/2026 (commit `152c1b0`): khi chạy xong, IT tự rút các phiếu nó tạo mà còn chờ về nháp. 12 phiếu cũ đã được rút. Chạy lại IT ghi: 11 đạt, sau đó `ocm_mla` không còn phiếu chờ nào. Lần thử tay sau cần tạo phiếu chờ mới.
 - **G-06** Claude Desktop không có elicitation (Q-14): người dùng Desktop chỉ đọc; muốn duyệt hay chuyển stage thì dùng Claude Code. Đây là giới hạn của client, server đã xử lý đúng theo BR-20.
 
@@ -203,4 +203,4 @@ Sau khi sửa: **160 UT** và **48 IT** đạt (2 bỏ qua như trên). Test AC-
 - Lần 2 (04/12/2026): **Chấp nhận kèm khoảng trống G-01 và G-02**. G-03 đã đóng.
 - Sau đó (04/12/2026), người dùng yêu cầu sửa luôn G-01 và G-02. Đã sửa, xem mục Khoảng trống. Kết quả: 48 UT và 14 IT đạt. Không còn khoảng trống nào mở.
 - Lần 3 (04/12/2026), bổ sung Odoo 20: **Chấp nhận** (người dùng ký ngày 05/12/2026), Q-12: người dùng chọn nhận cả key thường (bắt buộc key chỉ đọc khi bật `ODOO_MCP_REQUIRE_RO_KEY=1`). Q-13 (không hỗ trợ Odoo 19) đã được người dùng xác nhận.
-- Lần 4 (05/12/2026), v2 ghi có xác nhận: **chờ người dùng ký**.
+- Lần 4 (05/12/2026), v2 ghi có xác nhận: **Chấp nhận** (người dùng ký ngày 06/12/2026). Trước khi ký, người dùng chọn cài CRM và Dự án để chạy AC-24, AC-33 trên Odoo thật (đạt, G-04 đóng), và chấp nhận IT thay cho MC ở AC-24 vì hộp xác nhận đã được bấm thật ở AC-21. Còn G-06 (Claude Desktop không có elicitation) là giới hạn của client.
