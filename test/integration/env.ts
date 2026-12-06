@@ -1,9 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { vi } from 'vitest';
 import type { Config } from '../../src/config.js';
 import { DEFAULT_HIDDEN, DEFAULT_LIMITS } from '../../src/config.js';
 import { CodeModeCore } from '../../src/core.js';
 import { type CallParams, OdooClient } from '../../src/odoo-client.js';
+
+// Real Odoo, several test files at once against one small test server: building the spec of a
+// database with CRM and Project installed can take most of the 15 s unit-test budget.
+vi.setConfig({ testTimeout: 60_000 });
 
 export interface Keys {
   url: string;
@@ -20,7 +25,7 @@ export interface Target {
   configFor(login: string, overrides?: Partial<Config>): Config;
   coreFor(login: string, overrides?: Partial<Config>): Promise<CodeModeCore>;
   /** A direct call as a user, bypassing the sandbox and the policy: the ground truth for comparisons. */
-  direct(login: string, model: string, method: string, params?: CallParams): Promise<unknown>;
+  direct(login: string, model: string, method: string, params?: CallParams, positional?: unknown[]): Promise<unknown>;
 }
 
 function target(major: 18 | 20, keys: Keys): Target {
@@ -37,12 +42,12 @@ function target(major: 18 | 20, keys: Keys): Target {
       await core.init();
       return core;
     },
-    async direct(login, model, method, params = {}) {
+    async direct(login, model, method, params = {}, positional = []) {
       const c = configFor(login);
       const client = new OdooClient(c.url, c.db, c.login, c.apiKey);
       await client.version();
       await client.authenticate();
-      return client.call(model, method, params);
+      return client.call(model, method, params, undefined, positional);
     },
   };
 }
