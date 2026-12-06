@@ -148,7 +148,11 @@ export function loadHidden(path: string | undefined): HiddenList {
   return { models: [...new Set([...DEFAULT_HIDDEN.models, ...own.models])], fields: merged };
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+/**
+ * `perUser`: the HTTP server (v3) takes each person's login and key from their sign-in, so
+ * ODOO_LOGIN and ODOO_API_KEY are not needed; they are left empty here.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, { perUser = false } = {}): Config {
   const log = env.ODOO_MCP_LOG;
   const specCache = env.ODOO_MCP_SPEC_CACHE;
   const requireReadOnlyKey = env.ODOO_MCP_REQUIRE_RO_KEY === '1';
@@ -160,8 +164,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     url: required(env, 'ODOO_URL').replace(/\/+$/, ''),
     db: required(env, 'ODOO_DB'),
-    login: required(env, 'ODOO_LOGIN'),
-    apiKey: required(env, 'ODOO_API_KEY'),
+    login: perUser ? '' : required(env, 'ODOO_LOGIN'),
+    apiKey: perUser ? '' : required(env, 'ODOO_API_KEY'),
     limits: {
       timeoutMs: intEnv(env, 'ODOO_MCP_TIMEOUT_MS', DEFAULT_LIMITS.timeoutMs),
       memoryBytes: intEnv(env, 'ODOO_MCP_MEMORY_MB', DEFAULT_LIMITS.memoryBytes / 1048576) * 1048576,
