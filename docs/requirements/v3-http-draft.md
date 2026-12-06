@@ -33,6 +33,15 @@ Người dùng chọn: bản HTTP làm cho riêng mình trước (portfolio), sa
 - **Claude Code qua URL công khai:** nối được, `tools/list` và `tools/call` chạy qua Cloudflare, client khai báo `elicitation: { form, url }`.
 - **Lỗi tìm thấy:** yêu cầu hộp xác nhận bị treo khi đi qua Cloudflare, còn nối thẳng `127.0.0.1` thì chạy được. Nguyên nhân: `elicitInput` không có `relatedRequestId`, nên yêu cầu đi trên kênh SSE chung (GET), và kênh này bị proxy giữ lại. Đã sửa ở probe và ở server thật (`src/mcp.ts`): truyền `extra.requestId`, để hộp đi trên luồng trả lời của chính lệnh gọi công cụ. Thử lại qua Cloudflare: hộp tới client ngay.
 
+## Quyết định và tiến độ (06/12/2026)
+
+- Câu 4: **c**, làm cho riêng người dùng trước, sau mới mở cho công ty. Câu 12: **a**, người dùng sẽ dùng thật trên web và điện thoại.
+- H-01: **a**, OAuth tự dựng. Đã phân tích 4 luồng (OAuth tự dựng / token cố định / Odoo làm nơi đăng nhập / Google hoặc Cloudflare Access): chỉ OAuth tự dựng vừa chạy được trên Claude web vừa giữ BR-03.
+- H-02: tạm dùng đường hầm `trycloudflare.com` cho thông luồng; địa chỉ cố định (tên miền + named tunnel) để sau.
+- Đã code (commit `fdb64cb`): `src/http.ts` (`odoo-code-mode-mcp-http`), `src/auth.ts`, 8 UT trọn luồng OAuth. Tổng 168 UT đạt.
+- Chưa chạy thông luồng thật: hôm đó máy Windows ở mạng khác (hotspot điện thoại), không vào được Ubuntu. Người dùng sẽ cài Tailscale trên cả hai máy.
+- Việc tiếp: chạy `odoo-code-mode-mcp-http` trên Ubuntu nối Odoo thử 18, mở đường hầm tạm, thêm connector trong Claude Code bằng URL, đi trọn luồng đăng nhập trong trình duyệt, thử đọc và ghi (hộp xác nhận); sau đó thử Claude web bằng tài khoản cá nhân. Rồi viết requirements v3 chính thức (BR/AC) để ký.
+
 ## Không đổi
 
 Danh sách ẩn, allowlist ghi, sandbox, giới hạn script, spec: dùng lại nguyên từ v1/v2.
