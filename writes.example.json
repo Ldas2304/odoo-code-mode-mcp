@@ -1,0 +1,33 @@
+{
+  "_comment": "Example for ODOO_MCP_WRITES: what the assistant may change, always after the user confirms in a dialog. Without this file the server is read-only. Models a database does not have are ignored. Private methods (starting with _) and create, copy, unlink, write, sudo, with_user... can never be listed. Each method lists the only keyword arguments it accepts: kind \"reason\" is an editable text box in the dialog (pre-filled by the AI, may not be empty); kind \"value\" is shown but not editable, with \"relation\" the dialog shows the record name. \"display\" lists the fields shown to identify each record. \"chatterNote\": true posts a note \"done through the AI assistant\" on records that have a chatter; false turns it off; a text replaces the note.",
+  "chatterNote": true,
+  "models": {
+    "mla.request": {
+      "_comment": "Approvals of the multi_level_approval module (Odoo 18). Odoo itself checks that it is the user's turn to approve.",
+      "display": ["type_id", "amount", "requester_id", "approval_state"],
+      "methods": {
+        "action_approval_approve": { "label": "Duyệt" },
+        "action_approval_reject": {
+          "label": "Từ chối",
+          "params": { "reason": { "kind": "reason", "label": "Lý do từ chối" } }
+        }
+      }
+    },
+    "crm.lead": {
+      "_comment": "action_set_lost(**values) writes every key it receives, so only lost_reason_id is allowed.",
+      "display": ["partner_id", "expected_revenue", "user_id"],
+      "fields": ["stage_id"],
+      "methods": {
+        "action_set_won": { "label": "Đánh dấu thắng" },
+        "action_set_lost": {
+          "label": "Đánh dấu thua",
+          "params": { "lost_reason_id": { "kind": "value", "label": "Lý do thua", "relation": "crm.lost.reason" } }
+        }
+      }
+    },
+    "project.task": {
+      "display": ["project_id", "user_ids"],
+      "fields": ["stage_id"]
+    }
+  }
+}

@@ -1,6 +1,8 @@
 # Tài liệu Odoo Code Mode MCP
 
-Odoo Code Mode MCP là trợ lý tra cứu **chỉ đọc** cho Odoo 18 và Odoo 20. Người dùng hỏi Claude bằng lời thường. Claude viết một đoạn JavaScript ngắn, chạy trong sandbox trên máy người dùng, đọc Odoo bằng chính quyền của người đó, rồi trả lời kèm dòng "Cách tính" để tự đối chiếu.
+Odoo Code Mode MCP là trợ lý tra cứu cho Odoo 18 và Odoo 20. Người dùng hỏi Claude bằng lời thường. Claude viết một đoạn JavaScript ngắn, chạy trong sandbox trên máy người dùng, đọc Odoo bằng chính quyền của người đó, rồi trả lời kèm dòng "Cách tính" để tự đối chiếu.
+
+Mặc định trợ lý chỉ đọc. Quản trị có thể cho phép thêm một số thao tác ghi, như duyệt đề nghị hay chuyển stage. Mỗi lần ghi, người dùng phải bấm đồng ý trong một hộp xác nhận thì thay đổi mới chạy.
 
 Tài liệu chia làm 4 phần, theo nhu cầu của người đọc.
 
@@ -13,6 +15,7 @@ Tài liệu chia làm 4 phần, theo nhu cầu của người đọc.
 - [Cài cho một nhân viên trên Odoo thật](how-to/cai-dat-cho-nhan-vien.md)
 - [Cấp, đổi và thu hồi API key](how-to/quan-ly-api-key.md)
 - [Ẩn thêm dữ liệu nhạy cảm](how-to/an-them-du-lieu.md)
+- [Cho trợ lý duyệt đề nghị và chuyển stage](how-to/bat-ghi-co-xac-nhan.md)
 - [Đối chiếu một con số AI đưa ra](how-to/doi-chieu-so-lieu.md)
 - [Xử lý sự cố](how-to/xu-ly-su-co.md)
 

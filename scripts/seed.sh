@@ -11,7 +11,13 @@ esac
 cd "$(dirname "$0")/../test/$DIR"
 DC="docker compose -f docker-compose.yml"
 $DC up -d
-MODULES=(sale_management purchase stock account hr)
+# A fresh volume first runs initdb on a socket-only server: wait until Postgres answers over TCP.
+for _ in $(seq 1 90); do
+  $DC exec -T db pg_isready -h 127.0.0.1 -U odoo -q && break
+  sleep 1
+done
+$DC exec -T db pg_isready -h 127.0.0.1 -U odoo -q || { echo "Postgres did not start" >&2; exit 1; }
+MODULES=(sale_management purchase stock account hr crm project)
 # Only install what is missing: re-installing loads the demo data again and can fail on
 # records the tests changed. A missing database counts as nothing installed.
 INSTALLED=$($DC exec -T db psql -U odoo -d ocm_demo -tAc \

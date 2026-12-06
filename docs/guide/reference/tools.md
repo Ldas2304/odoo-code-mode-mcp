@@ -59,6 +59,7 @@ Cả hai tool trả về một đối tượng JSON:
 | `queries` | chỉ `execute` | Mỗi lần gọi Odoo một mục (xem dưới) |
 | `truncated` | có lần gọi bị cắt | `true`: có thể còn dòng chưa đọc |
 | `notes` | khi cần | Gợi ý cho AI, ví dụ quên `return`, hay kết quả bị cắt |
+| `writes` | script có đề xuất ghi | Chuyện gì đã xảy ra với các thay đổi (xem dưới) |
 
 Khi `ok` là `false`, kết quả MCP được đánh dấu `isError`.
 
@@ -75,6 +76,24 @@ Mỗi mục trong `queries`:
 | `truncated` | `true` nếu số dòng bằng giới hạn |
 | `ms` | Thời gian gọi |
 | `error` | Lỗi của lần gọi này, nếu có |
+
+## Kết quả ghi
+
+Khi script gọi `odoo.write` hay `odoo.action`, kết quả có thêm `writes`:
+
+| `writes.status` | Nghĩa |
+|---|---|
+| `done` | Người dùng đồng ý, mọi thay đổi đã chạy |
+| `partial` | Người dùng đồng ý, nhưng một thay đổi bị Odoo báo lỗi. Các thay đổi trước đó đã chạy và giữ nguyên, các thay đổi sau không chạy |
+| `declined` | Người dùng bấm từ chối, hoặc đồng ý mà để trống ô lý do. Không gì thay đổi |
+| `cancelled` | Người dùng đóng hộp. Không gì thay đổi |
+| `timeout` | Hộp mở quá thời gian chờ (mặc định 10 phút). Không gì thay đổi |
+| `unsupported` | Client không hiện được hộp xác nhận (ví dụ Claude Desktop). Không gì thay đổi, các lệnh đọc trong script vẫn chạy |
+| `not_run` | Script lỗi hoặc vượt giới hạn (ví dụ quá 20 thay đổi), nên không đề xuất gì |
+
+`writes.message` giải thích bằng lời cho AI. `writes.changes` có từng thay đổi: `model`, `id`, `action`, `record` (tên bản ghi Odoo trả về), `status` (`done`, `error`, `not_run`), `error` nếu có, và `chatter` (`posted` hay `failed`, kèm `chatterError`). Mô tả tool dặn AI báo đúng kết quả, và không tự gửi lại khi người dùng đã từ chối.
+
+Khi ghi đang bật, tool `execute` không còn khai `readOnlyHint`.
 
 ## Ví dụ
 

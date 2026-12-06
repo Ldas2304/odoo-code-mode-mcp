@@ -3,11 +3,12 @@ import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises
 import { dirname, join } from 'node:path';
 import type { Config } from './config.js';
 import { CodeModeError } from './errors.js';
-import { isReadWriteApiKey, OdooClient, SUPPORTED_MAJORS } from './odoo-client.js';
+import { isReadOnlyApiKey, isReadWriteApiKey, type OdooContext, OdooClient, SUPPORTED_MAJORS } from './odoo-client.js';
 import { newRunStats, type QueryLogEntry, ReadOnlyPolicy } from './policy.js';
 import { runInSandbox } from './sandbox.js';
 import { buildSpec, type Spec, type UserInfo } from './spec.js';
 import { buildTzTable, isValidTimeZone, TIME_PRELUDE, type TzTable } from './timezone.js';
+import { type Confirmer, newWriteStats, WritePolicy, WriteRunner, type WritesOff, type WritesOutput, writesSpec } from './writes.js';
 
 export interface ToolOutput {
   ok: boolean;
@@ -18,6 +19,8 @@ export interface ToolOutput {
   queries?: QueryLogEntry[];
   truncated?: boolean;
   notes?: string[];
+  /** v2: what happened to the changes the script proposed (BR-21). */
+  writes?: WritesOutput;
 }
 
 /**
@@ -26,6 +29,7 @@ export interface ToolOutput {
  */
 export const EXECUTE_PRELUDE = `${TIME_PRELUDE}
 const __call = async (model, method, args, kwargs) => JSON.parse(await __host('call', JSON.stringify([model, method, args ?? [], kwargs ?? {}])));
+const __queue = async (kind, model, ids, payload) => JSON.parse(await __host('queue', JSON.stringify([kind, model, ids ?? null, payload ?? {}])));
 globalThis.odoo = Object.freeze({
   user: globalThis.__user,
   call: __call,
@@ -36,6 +40,8 @@ globalThis.odoo = Object.freeze({
   readGroup: (model, domain, fields, groupby, opts = {}) => __call(model, 'read_group', [], { domain, fields, groupby, ...opts }),
   fieldsGet: (model, opts = {}) => __call(model, 'fields_get', [], opts),
   nameSearch: (model, name = '', opts = {}) => __call(model, 'name_search', [], { name, ...opts }),
+  write: (model, ids, vals) => __queue('write', model, ids, { vals }),
+  action: (model, method, ids, kwargs = {}) => __queue('action', model, ids, { method, kwargs }),
   ...globalThis.__time,
 });
 delete globalThis.__user;
@@ -44,6 +50,15 @@ delete globalThis.__time;
 
 /** Bumped when the spec gains or changes attributes, so older cache files are rebuilt. */
 const SPEC_CACHE_FORMAT = 2;
+
+/** Odoo's own message when a custom record rule breaks on the user's record (seen on a customised Odoo 18). */
+function userReadFailed(err: unknown, uid: number): CodeModeError {
+  const e = err as Error;
+  return new CodeModeError(
+    e.name || 'OdooError',
+    `Logged in, but Odoo failed while reading your own user record (res.users ${uid}): ${e.message}. This usually comes from a customised record rule or a broken module in this database, not from this server; ask the Odoo administrator to open your user in Odoo with the same account and check the server log.`,
+  );
+}
 
 /**
  * Transport-independent core (Q-04): the MCP stdio server today, an HTTP server later,
@@ -92,14 +107,18 @@ export class CodeModeCore {
     }
     this.version = version.server_version;
     const uid = await this.client.authenticate();
-    const [user] = (await this.client.call('res.users', 'read', {
-      ids: [uid],
-      fields: ['name', 'lang', 'tz', 'company_ids', 'company_id'],
-    })) as { name: string; lang: string | false; tz: string | false; company_ids: number[]; company_id: [number, string] }[];
-    const companies = (await this.client.call('res.company', 'read', { ids: user.company_ids, fields: ['name'] })) as {
-      id: number;
-      name: string;
-    }[];
+    let user: { name: string; lang: string | false; tz: string | false; company_ids: number[]; company_id: [number, string] };
+    let companies: { id: number; name: string }[];
+    try {
+      [user] = (await this.client.call('res.users', 'read', {
+        ids: [uid],
+        fields: ['name', 'lang', 'tz', 'company_ids', 'company_id'],
+      })) as (typeof user)[];
+      companies = (await this.client.call('res.company', 'read', { ids: user.company_ids, fields: ['name'] })) as typeof companies;
+    } catch (err) {
+      if ((err as Error).name === 'ConnectionError') throw err;
+      throw userReadFailed(err, uid);
+    }
     const tz = user.tz && isValidTimeZone(user.tz) ? user.tz : 'UTC';
     this.tz = buildTzTable(tz);
     this.user = {
@@ -130,6 +149,20 @@ export class CodeModeCore {
 
   get userInfo(): UserInfo {
     return this.user;
+  }
+
+  /**
+   * Why writes are off, or null when they are on. Known from the configuration alone: an
+   * allowlist must be set (BR-15), and an Odoo 20 read-only key cannot write (BR-25).
+   */
+  get writesOff(): WritesOff {
+    if (!this.config.writes) return 'no-allowlist';
+    if (isReadOnlyApiKey(this.config.apiKey)) return 'read-only-key';
+    return null;
+  }
+
+  get writesEnabled(): boolean {
+    return this.writesOff === null;
   }
 
   /**
@@ -182,7 +215,11 @@ export class CodeModeCore {
 
   private setSpec(spec: Spec, builtAt: number): void {
     // The cached spec may come from before a time zone or company change: use the live user.
-    this.spec = { ...spec, odoo: { ...spec.odoo, version: this.version, user: this.user } };
+    this.spec = {
+      ...spec,
+      odoo: { ...spec.odoo, version: this.version, user: this.user },
+      writes: writesSpec(this.config.writes ?? null, this.writesOff, spec.models, this.config.limits),
+    };
     this.specJson = JSON.stringify(this.spec);
     this.specBuiltAt = builtAt;
   }
@@ -239,8 +276,17 @@ export class CodeModeCore {
     return this.redact({ ok: true, result: JSON.parse(run.value!), logs: run.logs.length ? run.logs : undefined, truncated: run.truncated || undefined });
   }
 
-  /** Tool `execute` (BR-02, 05-09): run JS that reads Odoo through the read-only policy. */
-  async execute(code: string): Promise<ToolOutput> {
+  /** The context every call carries (BR-09). */
+  private userContext(): OdooContext {
+    return { lang: this.user.lang, tz: this.user.tz, allowed_company_ids: this.user.companies.map((c) => c.id) };
+  }
+
+  /**
+   * Tool `execute` (BR-02, 05-09): run JS that reads Odoo through the read-only policy.
+   * v2: changes the script queues with odoo.write / odoo.action run only after `confirmer`
+   * got the person's answer (BR-17..BR-21).
+   */
+  async execute(code: string, confirmer?: Confirmer): Promise<ToolOutput> {
     let spec: Spec;
     try {
       spec = await this.prepare();
@@ -248,10 +294,19 @@ export class CodeModeCore {
       return this.failure(err);
     }
     const abort = new AbortController();
-    const policy = new ReadOnlyPolicy(this.client, this.user, spec.models, this.config.hidden, this.config.limits, abort.signal, () =>
-      this.refreshSpecInBackground(),
+    const policy = new ReadOnlyPolicy(
+      this.client,
+      this.user,
+      spec.models,
+      this.config.hidden,
+      this.config.limits,
+      abort.signal,
+      () => this.refreshSpecInBackground(),
+      this.writesEnabled,
     );
+    const writePolicy = new WritePolicy(this.config.writes ?? null, this.writesOff, policy.models, this.config.hidden, this.config.limits);
     const stats = newRunStats();
+    const writeStats = newWriteStats();
     const run = await runInSandbox(code, {
       timeoutMs: this.config.limits.timeoutMs,
       memoryBytes: this.config.limits.memoryBytes,
@@ -269,6 +324,14 @@ export class CodeModeCore {
       },
       prelude: EXECUTE_PRELUDE,
       host: async (name, args) => {
+        if (name === 'queue') {
+          if (stats.aborted) throw stats.aborted;
+          const [kind, model, ids, payload] = args;
+          return writePolicy.queue(writeStats, kind, model, ids, payload, (err) => {
+            stats.aborted = err;
+            throw err;
+          });
+        }
         if (name !== 'call') throw new CodeModeError('TypeError', `Unknown host function ${name}`);
         const [model, method, callArgs, kwargs] = args;
         return policy.call(stats, model, method, callArgs, kwargs);
@@ -282,6 +345,39 @@ export class CodeModeCore {
       delete run.value;
     }
     const truncated = stats.queries.some((q) => q.truncated) || run.truncated;
+
+    // v2: the script has ended (its time limit no longer runs, BR-22); ask, then run.
+    let writes: WritesOutput | undefined;
+    let writeAudit: Record<string, unknown> | undefined;
+    if (writeStats.commands.length) {
+      if (!run.ok) {
+        writes = {
+          status: 'not_run',
+          message: 'The script failed, so its changes were neither proposed to the user nor made.',
+          changes: [],
+        };
+        writeAudit = { choice: 'not-asked', commands: writeStats.commands.map((c) => ({ model: c.model, op: c.method ?? 'write', ids: c.ids })) };
+      } else {
+        const runner = new WriteRunner(this.client, this.config.writes!, policy.models, this.config.hidden, this.user, this.userContext());
+        // BR-23: a line before any change runs, so a crash mid-way still leaves a trace.
+        const { output, choice } = await runner.run(writeStats.commands, confirmer, this.config.limits.confirmTimeoutMs, () =>
+          this.audit({
+            writes: {
+              choice: 'accepted',
+              phase: 'before-run',
+              commands: writeStats.commands.map((c) => ({ model: c.model, op: c.method ?? 'write', ids: c.ids })),
+            },
+          }),
+        );
+        writes = output;
+        // BR-23: what was chosen and what happened, never field values or reasons.
+        writeAudit = {
+          choice,
+          changes: output.changes.map((c) => ({ model: c.model, op: c.action, id: c.id, status: c.status, ...(c.error ? { error: c.error.name } : {}), ...(c.chatter ? { chatter: c.chatter } : {}) })),
+        };
+      }
+    }
+
     await this.audit({
       calls: stats.calls,
       models: [...new Set(stats.queries.map((q) => q.model))],
@@ -289,6 +385,7 @@ export class CodeModeCore {
       ms: run.ms,
       error: run.ok ? undefined : run.error?.name,
       ...(this.config.logDomains ? { queries: stats.queries } : {}),
+      ...(writeAudit ? { writes: writeAudit } : {}),
     });
     const notes: string[] = [];
     if (truncated) {
@@ -299,8 +396,9 @@ export class CodeModeCore {
     if (run.ok && run.value === 'null' && !/return|=>/.test(code)) {
       notes.push('The script returned nothing: add a return statement.');
     }
+    if (writes && writes.status !== 'done') notes.push(`Writes: ${writes.message}`);
     if (!run.ok) {
-      return this.redact({ ok: false, error: run.error, logs: run.logs, queries: stats.queries, notes: notes.length ? notes : undefined });
+      return this.redact({ ok: false, error: run.error, logs: run.logs, queries: stats.queries, notes: notes.length ? notes : undefined, writes });
     }
     return this.redact({
       ok: true,
@@ -309,6 +407,7 @@ export class CodeModeCore {
       queries: stats.queries,
       truncated: truncated || undefined,
       notes: notes.length ? notes : undefined,
+      writes,
     });
   }
 
