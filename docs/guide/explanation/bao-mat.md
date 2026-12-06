@@ -12,7 +12,15 @@ Mọi lời gọi chạy bằng API key của user, nên Odoo áp đúng nhóm q
 
 ### 2. Chỉ 7 method đọc
 
-Server chỉ cho gửi `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get`, `name_search`. Method khác bị chặn trước khi gửi, kể cả những method trông như đọc mà thật ra có ghi. Ví dụ `default_get`: giá trị mặc định của số lô hàng lấy số từ bộ đếm, nên gọi nó là bộ đếm tăng.
+Script chỉ đọc được bằng `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get`, `name_search`. Method khác bị chặn trước khi gửi, kể cả những method trông như đọc mà thật ra có ghi. Ví dụ `default_get`: giá trị mặc định của số lô hàng lấy số từ bộ đếm, nên gọi nó là bộ đếm tăng.
+
+### 2b. Ghi chỉ qua allowlist và hộp xác nhận
+
+Mặc định không có ghi. Khi quản trị khai file `ODOO_MCP_WRITES`, script được đề xuất đúng những gì file cho phép: trường nào được `write`, method nào được gọi, và method đó nhận tham số nào. Phải khóa cả tham số vì có method ghi mọi thứ được truyền vào: `crm.lead.action_set_lost(**values)` sẽ ghi bất kỳ trường nào nếu không chặn, nên file mẫu chỉ cho `lost_reason_id`. Method riêng (bắt đầu bằng `_`) và `create`, `copy`, `unlink`, `write`, `sudo`, `with_user` không khai được.
+
+Đề xuất không chạy ngay. Script xong, server tự đọc tên bản ghi và giá trị cũ từ Odoo bằng quyền của người dùng, rồi nhờ client hiện **một hộp xác nhận** (MCP elicitation). Hộp này do client hiện thẳng cho người, AI không bấm thay được. Không có tool nào khác để xác nhận. Cách "AI gọi tool `confirm` kèm mã" đã bị loại từ đầu, vì AI đọc được mã trong kết quả tool và tự confirm được. Client không hiện được hộp (như Claude Desktop hiện nay) thì không ghi được gì. Key chỉ đọc của Odoo 20 cũng tắt ghi.
+
+Người dùng đồng ý thì từng thay đổi chạy bằng key của họ, nên Odoo vẫn kiểm quyền như trên web (lớp 1). Ví dụ người không đến lượt duyệt thì Odoo báo lỗi, và các thay đổi sau trong cùng lô không chạy. Mỗi bản ghi được đổi có một ghi chú "thực hiện qua trợ lý AI" trong chatter.
 
 ### 3. Key chỉ đọc (Odoo 20)
 
@@ -24,7 +32,7 @@ Có những thứ một vai trò được xem trong Odoo, nhưng công ty không
 
 ### 5. Sandbox
 
-Script của AI chạy trong QuickJS (WebAssembly) trong một luồng riêng. Script không có mạng, file, `process` hay `require`. Mỗi lần chạy bị giới hạn 30 giây, 64 MB, 100 lần gọi Odoo, 5.000 dòng và 50 KB kết quả. Hết giờ thì luồng bị dừng hẳn và các request Odoo còn treo bị hủy.
+Script của AI chạy trong QuickJS (WebAssembly) trong một luồng riêng. Script không có mạng, file, `process` hay `require`. Mỗi lần chạy bị giới hạn 60 giây, 128 MB, 200 lần gọi Odoo, 10.000 dòng, 50 KB kết quả và 20 thay đổi. Hết giờ thì luồng bị dừng hẳn và các request Odoo còn treo bị hủy.
 
 ### 6. Giữ kín API key
 

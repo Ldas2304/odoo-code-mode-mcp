@@ -15,7 +15,7 @@
 
 </div>
 
-This is a **read-only** [Model Context Protocol](https://modelcontextprotocol.io) server. It lets Claude, or any other MCP client, answer questions about an Odoo 18 or Odoo 20 database with the access rights of the person asking:
+This is a [Model Context Protocol](https://modelcontextprotocol.io) server that lets Claude, or any other MCP client, answer questions about an Odoo 18 or Odoo 20 database with the access rights of the person asking. It is read-only unless an administrator allows a short list of changes, such as approvals or moving a pipeline stage; every batch of changes is then shown to the user in a confirmation dialog first:
 
 > *"Which customers have overdue invoices but still ordered this month?"*
 >
@@ -31,13 +31,14 @@ Most Odoo MCP servers expose one tool per operation (`search_partners`, `get_inv
 | Tool | What the AI does with it |
 |---|---|
 | `search` | Writes JavaScript that filters a spec of every model and field the user can read, to find the right names |
-| `execute` | Writes JavaScript that reads Odoo through a read-only API inside a sandbox, and returns a small answer |
+| `execute` | Writes JavaScript that reads Odoo through a read-only API inside a sandbox, and returns a small answer. With writes allowed, it can also propose changes, which run only after the user confirms them |
 
 A single `execute` call can combine sales, invoices and stock in one script. Raw rows stay in the sandbox and only the answer reaches the conversation. In our measurements, the server adds about 2,000 tokens to a typical question.
 
 Key features:
 
-- **Read-only by construction.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` ever reach Odoo. Any other method is refused before a request is sent. On Odoo 20 you can also give it a read-only API key, so Odoo itself refuses any write.
+- **Read-only by default.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` reach Odoo from a script. Any other method is refused before a request is sent. On Odoo 20 you can also give it a read-only API key, so Odoo itself refuses any write.
+- **Changes only with a person's yes.** An administrator can allow specific fields and methods per model ([`writes.example.json`](writes.example.json): approve or reject requests, move CRM and project stages). Changes a script proposes are queued, not run. When the script ends, the user sees one dialog (MCP elicitation) listing each record by name with old → new values read from Odoo, and accepts all or none. The AI cannot answer that dialog, and clients that cannot show it get no writes at all.
 - **One API for Odoo 18 and 20.** Scripts are written the same way for both. The server talks JSON-RPC to Odoo 18 and the newer JSON-2 API to Odoo 20, and maps Odoo 20's changed `read_group` back to the Odoo 18 shape.
 - **The user's own rights.** Every call runs with the user's API key, so access rights and record rules apply exactly as in the web client. The server never uses `sudo`.
 - **Numbers you can check.** Every result lists the queries that produced it, and the AI is told to add a "How it was computed" line.
@@ -144,13 +145,16 @@ All settings are environment variables.
 | `ODOO_MCP_LOG_DOMAINS` | off | `1` also logs the query domains (for debugging) |
 | `ODOO_MCP_SPEC_CACHE` | `~/.odoo-code-mode-mcp/spec-cache` | Where the spec (field metadata, no records) is kept between restarts. `off` disables it. |
 | `ODOO_MCP_SPEC_TTL_MIN` | `60` | Minutes before the spec is rebuilt in the background |
-| `ODOO_MCP_TIMEOUT_MS` | `30000` | Time limit per script |
-| `ODOO_MCP_MEMORY_MB` / `ODOO_MCP_SEARCH_MEMORY_MB` | `64` / `256` | Sandbox memory for `execute` / `search` |
-| `ODOO_MCP_MAX_RPC` | `100` | Odoo calls per script |
+| `ODOO_MCP_TIMEOUT_MS` | `60000` | Time limit per script (the time a confirmation dialog stays open does not count) |
+| `ODOO_MCP_MEMORY_MB` / `ODOO_MCP_SEARCH_MEMORY_MB` | `128` / `256` | Sandbox memory for `execute` / `search` |
+| `ODOO_MCP_MAX_RPC` | `200` | Odoo calls per script |
 | `ODOO_MCP_DEFAULT_LIMIT` / `ODOO_MCP_MAX_LIMIT` | `80` / `500` | Rows per call when no limit is given / at most |
-| `ODOO_MCP_MAX_TOTAL_ROWS` | `5000` | Rows per script |
+| `ODOO_MCP_MAX_TOTAL_ROWS` | `10000` | Rows per script |
 | `ODOO_MCP_MAX_OUTPUT_KB` | `50` | Maximum size of the returned answer |
-| `ODOO_MCP_REQUIRE_RO_KEY` | off | Odoo 20 only: `1` refuses an API key that can also write, so every user must use a read-only key. |
+| `ODOO_MCP_REQUIRE_RO_KEY` | off | Odoo 20 only: `1` refuses an API key that can also write, so every user must use a read-only key. Cannot be combined with `ODOO_MCP_WRITES`. |
+| `ODOO_MCP_WRITES` | off (read-only) | JSON file of the changes the assistant may propose (see below) |
+| `ODOO_MCP_MAX_CHANGES` | `20` | Changes (records) one script may propose |
+| `ODOO_MCP_CONFIRM_TIMEOUT_MIN` | `10` | Minutes the confirmation dialog waits for an answer |
 
 ### Hiding more data
 
@@ -177,6 +181,40 @@ A hidden field is refused everywhere it could leak:
 > [!TIP]
 > Odoo's own access rights remain the main protection: the assistant never shows a user anything they could not open in the web client. Use the hidden list for data that a role may see in Odoo but that should not reach an AI.
 
+### Allowing changes
+
+Point `ODOO_MCP_WRITES` to a JSON file that lists, per model, the fields `odoo.write` may change and the methods `odoo.action` may call, with the only arguments each accepts:
+
+```json
+{
+  "models": {
+    "crm.lead": {
+      "display": ["partner_id", "expected_revenue"],
+      "fields": ["stage_id"],
+      "methods": {
+        "action_set_won": { "label": "Mark as won" },
+        "action_set_lost": { "label": "Mark as lost", "params": { "lost_reason_id": { "kind": "value", "relation": "crm.lost.reason" } } }
+      }
+    },
+    "mla.request": {
+      "display": ["type_id", "amount", "requester_id"],
+      "methods": {
+        "action_approval_approve": { "label": "Approve" },
+        "action_approval_reject": { "label": "Reject", "params": { "reason": { "kind": "reason" } } }
+      }
+    }
+  }
+}
+```
+
+- A script calls `odoo.write('crm.lead', [12], { stage_id: 3 })` or `odoo.action('mla.request', 'action_approval_reject', [11], { reason: '…' })`. Anything outside the file is refused inside the sandbox; private methods and `create`, `copy`, `unlink`, `write`, `update`, `sudo`, `with_user`… cannot be listed at all.
+- When the script ends, the server reads each record's name, the `display` fields and the old values with the user's rights, and asks the client to show one dialog. A `"kind": "reason"` argument is an editable box pre-filled with the AI's draft.
+- On acceptance the changes run one by one with the user's key; the first Odoo error stops the rest. A method that answers with a form asking for more input (a wizard) counts as not done, and each call has 60 s. Numbers are shown with every digit and datetimes are marked UTC. Odoo's own rights and checks apply as usual (for example "not your turn to approve"). A note "done through the AI assistant" is posted in the chatter of each changed record (`"chatterNote": false` turns it off).
+- The audit log records the choice (accepted, declined, closed, timed out, unsupported) and the outcome of each change, without field values or reasons. An accepted batch gets a `before-run` line before the first change runs.
+
+> [!NOTE]
+> The dialog needs a client with MCP form elicitation, such as Claude Code. Claude Desktop does not support it today (checked with [`scripts/elicitation-probe.mjs`](scripts/elicitation-probe.mjs)), so Desktop users can read but not write. An Odoo 20 read-only key also turns writes off.
+
 ## Development
 
 ```bash
@@ -184,6 +222,7 @@ npm test               # unit tests against a fake Odoo (both protocols)
 npm run seed           # Odoo 18 in Docker + demo data + one user per role
 npm run seed:20        # the same for Odoo 20
 npm run test:it        # integration tests against every seeded Odoo
+npm run seed:mla -- <path>/multi_level_approval   # database ocm_mla for the write tests
 ```
 
 | Test Odoo | URL | Keys (ignored by git) | Claude Desktop |
@@ -193,9 +232,11 @@ npm run test:it        # integration tests against every seeded Odoo
 
 Both keep their data in a Docker volume, and `npm run seed` can be run again safely. The same integration tests run on each seeded version; a version without keys is skipped.
 
+When the test Odoo runs on another machine and listens only on its own `127.0.0.1`, start the server through [`scripts/ssh-tunnel.mjs`](scripts/ssh-tunnel.mjs) (command `node`, that script as argument, plus `OCM_SSH_HOST`, `OCM_SSH_LOCAL_PORT` and `ODOO_URL=http://127.0.0.1:<local port>`): it opens an SSH tunnel for as long as the server runs, without opening any port on the network. A local port that is already open is reused only if it answers as Odoo; otherwise the script stops, since whatever listens there would see the API key. If the script is killed hard, a small guard process closes the tunnel.
+
 | Path | Contents |
 |---|---|
-| `src/` | `server.ts` (MCP tools), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `dialect.ts` (Odoo 20 mapping), `odoo-client.ts` (JSON-RPC and JSON-2), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts` |
+| `src/` | `server.ts` (entry point), `mcp.ts` (MCP tools, confirmation dialog), `core.ts` (transport-independent core), `policy.ts` (read-only rules, hidden list, limits), `writes.ts` (allowlist, queued changes, dialog, running), `dialect.ts` (Odoo 20 mapping), `odoo-client.ts` (JSON-RPC and JSON-2), `sandbox*.ts` (QuickJS worker), `spec.ts`, `timezone.ts` |
 | `docs/guide/` | User and admin guide in Vietnamese: tutorial, how-to guides, reference, explanations |
 | `docs/requirements/` | Business rules, acceptance scenarios, screen mockup and acceptance report |
 | `docs/context-brief.md` | The Odoo 18 and 20 behaviour the code relies on, cited from source |

@@ -19,6 +19,19 @@
 
 Bỏ trống `fields` trong `searchRead` hay `read` thì server lấy mọi trường lưu trong database, trừ trường ẩn, trường nhị phân và trường HTML.
 
+## Hàm ghi
+
+Chỉ dùng được khi quản trị đã bật ghi (`spec.writes.enabled` là `true`), và chỉ với những gì `spec.writes` liệt kê.
+
+| Hàm | Làm gì |
+|---|---|
+| `odoo.write(model, ids, { trường: giá_trị })` | Đề xuất đổi các trường được phép, ví dụ `odoo.write('crm.lead', [12], { stage_id: 3 })` |
+| `odoo.action(model, method, ids, { tham_số: giá_trị })` | Đề xuất gọi một method được phép, ví dụ `odoo.action('mla.request', 'action_approval_reject', [11], { reason: 'Thiếu hóa đơn VAT' })` |
+
+Hai hàm này **không ghi ngay**. Chúng kiểm tra lệnh (model, trường, method, tham số, kiểu giá trị) rồi xếp vào hàng chờ, và trả về `{ pending: true, command, changes }`. Lệnh sai thì lỗi ngay trong script (`WriteBlockedError`, `TypeError`, `HiddenError`). Script chạy xong, server hiện một hộp xác nhận cho người dùng. Kết quả ghi nằm ở mục `writes` của kết quả tool (xem [Hai tool](tools.md#kết-quả-ghi)), không nằm trong script.
+
+Giá trị của trường many2one là id. Trường ngày giờ là chuỗi UTC (dùng `odoo.toUtc`). Chỉ ghi được trường đơn giản và many2one; one2many, many2many và trường nhị phân thì không.
+
 ## `readGroup`
 
 ```js

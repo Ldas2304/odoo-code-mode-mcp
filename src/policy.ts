@@ -56,7 +56,7 @@ export function newRunStats(): RunStats {
  * (hidden list) to every call coming from the sandbox, then forwards it to Odoo.
  */
 export class ReadOnlyPolicy {
-  private readonly models: Map<string, ModelSpec>;
+  readonly models: Map<string, ModelSpec>;
 
   constructor(
     private readonly client: OdooClient,
@@ -68,6 +68,8 @@ export class ReadOnlyPolicy {
     private readonly signal?: AbortSignal,
     /** Called when a model is missing from the spec: it may be newer than the spec. */
     private readonly onUnknownModel?: () => void,
+    /** Writes are on: blocked write methods point to odoo.write / odoo.action. */
+    private readonly writesOn = false,
   ) {
     this.models = new Map(models.map((m) => [m.model, m]));
   }
@@ -77,7 +79,7 @@ export class ReadOnlyPolicy {
     if (typeof model !== 'string' || typeof method !== 'string') {
       throw new CodeModeError('TypeError', 'odoo.call(model, method, args, kwargs): model and method must be strings');
     }
-    if (!(READ_METHODS as readonly string[]).includes(method)) throw readOnlyError(model, method);
+    if (!(READ_METHODS as readonly string[]).includes(method)) throw readOnlyError(model, method, this.writesOn);
     if (isHiddenModel(this.hidden, model)) throw hiddenError(`Model ${model}`);
     const spec = this.models.get(model);
     if (!spec) {

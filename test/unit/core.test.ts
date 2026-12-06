@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_LIMITS } from '../../src/config.js';
 import { CodeModeCore } from '../../src/core.js';
 import { OdooClient } from '../../src/odoo-client.js';
 import { API_KEY, FakeOdoo, makeCore, testConfig } from './fake-odoo.js';
@@ -90,11 +91,13 @@ describe('execute: sandbox (BR-02)', () => {
     expect(out.error?.name).toBe('LimitError');
   });
 
-  it('more than 100 Odoo calls stops the run', async () => {
+  it('AC-32: 200 Odoo calls run; the 201st stops the run', async () => {
     const { core } = await makeCore();
-    const out = await core.execute(`for (let i = 0; i < 150; i++) { try { await odoo.searchCount('sale.order', []); } catch (e) {} } return 'done';`);
+    const ok = await core.execute(`for (let i = 0; i < 200; i++) await odoo.searchCount('sale.order', []); return 'done';`);
+    expect(ok.result).toBe('done');
+    const out = await core.execute(`for (let i = 0; i < 250; i++) { try { await odoo.searchCount('sale.order', []); } catch (e) {} } return 'done';`);
     expect(out.ok).toBe(false);
-    expect(out.error?.message).toContain('100');
+    expect(out.error?.message).toContain('200');
   });
 
   it('a result over 50 KB is refused', async () => {
@@ -116,11 +119,17 @@ describe('execute: limits (BR-06)', () => {
     expect(fake.modelCalls().at(-1)?.kwargs?.limit).toBe(500);
   });
 
-  it('AC-08: more than 5000 rows in one run stops it', async () => {
+  it('AC-08, AC-32: 9,000 rows in one run are fine; more than 10000 stops it', async () => {
     const { core } = await makeCore();
-    const out = await core.execute(`let n = 0; for (let i = 0; i < 12; i++) n += (await odoo.searchRead('res.partner', [], { fields: ['name'], limit: 500 })).length; return n;`);
+    const ok = await core.execute(`let n = 0; for (let i = 0; i < 18; i++) n += (await odoo.searchRead('res.partner', [], { fields: ['name'], limit: 500 })).length; return n;`);
+    expect(ok.result).toBe(9000);
+    const out = await core.execute(`let n = 0; for (let i = 0; i < 21; i++) n += (await odoo.searchRead('res.partner', [], { fields: ['name'], limit: 500 })).length; return n;`);
     expect(out.ok).toBe(false);
-    expect(out.error?.message).toContain('5000');
+    expect(out.error?.message).toContain('10000');
+  });
+
+  it('AC-32: the default limits are 60 s, 128 MB, 200 calls and 10,000 rows', () => {
+    expect(DEFAULT_LIMITS).toMatchObject({ timeoutMs: 60_000, memoryBytes: 128 * 1024 * 1024, maxRpc: 200, maxTotalRows: 10_000, maxLimit: 500, defaultLimit: 80, maxChanges: 20 });
   });
 
   it('search_read without fields does not return binary or hidden fields', async () => {

@@ -3,6 +3,7 @@
 #   docker compose -f test/odoo/docker-compose.yml up -d
 #   npm run seed        -> creates database ocm_demo, users and API keys (test/odoo/.keys.json)
 #   npm run test:it
+#   npm run seed:mla -- <path>/multi_level_approval   -> database ocm_mla for the write tests
 #   docker compose -f test/odoo/docker-compose.yml down -v
 services:
   db:
@@ -25,6 +26,8 @@ services:
       PASSWORD: odoo
     volumes:
       - ./:/mnt/seed:ro
+      # optional addons, e.g. multi_level_approval copied by scripts/seed-mla.sh (v2 write tests)
+      - ./addons:/mnt/extra-addons:ro
     restart: unless-stopped
 
 volumes:
