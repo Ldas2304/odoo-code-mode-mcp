@@ -24,6 +24,15 @@ Nhân sự dùng trợ lý từ **Claude web** (và vẫn dùng được Claude 
 2. Claude web có hỗ trợ elicitation không (quyết định H-03).
 3. Server giữ key Odoo của nhiều người: chỗ lưu, mã hóa, ai đọc được — cần người dùng chấp nhận mô hình này.
 
+## Kết quả thử luồng (06/12/2026)
+
+Người dùng chọn: bản HTTP làm cho riêng mình trước (portfolio), sau mới tính dùng chung (câu 4c); đưa ra internet bằng Cloudflare Tunnel (câu 5a).
+
+- `scripts/elicitation-probe.mjs --http <cổng>`: probe chạy Streamable HTTP có phiên. Thử trên Windows (máy Ubuntu không truy cập được hôm đó), mở ra internet bằng đường hầm tạm `trycloudflare.com`.
+- **Claude web: chưa thử được.** Tài khoản Claude của công ty không thêm được connector tự dựng. Cần tài khoản cá nhân, hoặc quản trị tổ chức thêm giúp.
+- **Claude Code qua URL công khai:** nối được, `tools/list` và `tools/call` chạy qua Cloudflare, client khai báo `elicitation: { form, url }`.
+- **Lỗi tìm thấy:** yêu cầu hộp xác nhận bị treo khi đi qua Cloudflare, còn nối thẳng `127.0.0.1` thì chạy được. Nguyên nhân: `elicitInput` không có `relatedRequestId`, nên yêu cầu đi trên kênh SSE chung (GET), và kênh này bị proxy giữ lại. Đã sửa ở probe và ở server thật (`src/mcp.ts`): truyền `extra.requestId`, để hộp đi trên luồng trả lời của chính lệnh gọi công cụ. Thử lại qua Cloudflare: hộp tới client ngay.
+
 ## Không đổi
 
 Danh sách ẩn, allowlist ghi, sandbox, giới hạn script, spec: dùng lại nguyên từ v1/v2.
