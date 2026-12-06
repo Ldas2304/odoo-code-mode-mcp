@@ -203,4 +203,4 @@ Sau khi sửa: **160 UT** và **48 IT** đạt (2 bỏ qua như trên). Test AC-
 - Lần 2 (04/12/2026): **Chấp nhận kèm khoảng trống G-01 và G-02**. G-03 đã đóng.
 - Sau đó (04/12/2026), người dùng yêu cầu sửa luôn G-01 và G-02. Đã sửa, xem mục Khoảng trống. Kết quả: 48 UT và 14 IT đạt. Không còn khoảng trống nào mở.
 - Lần 3 (04/12/2026), bổ sung Odoo 20: **Chấp nhận** (người dùng ký ngày 05/12/2026), Q-12: người dùng chọn nhận cả key thường (bắt buộc key chỉ đọc khi bật `ODOO_MCP_REQUIRE_RO_KEY=1`). Q-13 (không hỗ trợ Odoo 19) đã được người dùng xác nhận.
-- Lần 4 (05/12/2026), v2 ghi có xác nhận: **chờ người dùng ký**.
+- Lần 4 (05/12/2026), v2 ghi có xác nhận: **Chấp nhận** (người dùng ký ngày 06/12/2026). Trước khi ký, người dùng chọn cài CRM và Dự án để chạy AC-24, AC-33 trên Odoo thật (đạt, G-04 đóng), và chấp nhận IT thay cho MC ở AC-24 vì hộp xác nhận đã được bấm thật ở AC-21. Còn G-06 (Claude Desktop không có elicitation) là giới hạn của client.
