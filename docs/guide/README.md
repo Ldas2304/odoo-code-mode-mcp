@@ -13,6 +13,7 @@ Tài liệu chia làm 4 phần, theo nhu cầu của người đọc.
 ## Làm một việc cụ thể
 
 - [Cài cho một nhân viên trên Odoo thật](how-to/cai-dat-cho-nhan-vien.md)
+- [Nối MCP qua HTTP (server dùng chung, đăng nhập OAuth)](how-to/ket-noi-qua-http.md)
 - [Cấp, đổi và thu hồi API key](how-to/quan-ly-api-key.md)
 - [Ẩn thêm dữ liệu nhạy cảm](how-to/an-them-du-lieu.md)
 - [Cho trợ lý duyệt đề nghị và chuyển stage](how-to/bat-ghi-co-xac-nhan.md)
@@ -30,6 +31,7 @@ Tài liệu chia làm 4 phần, theo nhu cầu của người đọc.
 ## Hiểu cách nó chạy
 
 - [Vì sao dùng Code Mode](explanation/vi-sao-code-mode.md)
+- [Luồng đăng nhập và gọi công cụ qua HTTP](explanation/luong-http-oauth.md)
 - [Các lớp bảo vệ, và điều chúng không bảo vệ](explanation/bao-mat.md)
 - [Odoo 18 và Odoo 20 khác nhau ở đâu](explanation/odoo-18-va-20.md)
 - [Múi giờ](explanation/mui-gio.md)

@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/Ldas2304/odoo-code-mode-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Ldas2304/odoo-code-mode-mcp/actions/workflows/ci.yml)
 [![Odoo 18 | 20](https://img.shields.io/badge/Odoo-18.0%20%7C%2020.0-714B67)](https://www.odoo.com)
-[![MCP](https://img.shields.io/badge/MCP-stdio-black)](https://modelcontextprotocol.io)
+[![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20HTTP-black)](https://modelcontextprotocol.io)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -132,6 +132,19 @@ claude mcp add odoo \
 ```
 
 Other MCP clients that start stdio servers should work the same way. Only Claude Desktop and Claude Code have been tested.
+
+### Remote server over HTTP (OAuth)
+
+`dist/http.js` runs the same tools once, on a server, over [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http). Clients connect with a URL and each person signs in with their **own** Odoo login and API key through OAuth 2.1 (dynamic client registration, PKCE, rotating refresh tokens). The key is checked against Odoo, stored encrypted (AES-256-GCM) on the server and never reaches the client or the AI.
+
+```bash
+ODOO_URL=https://odoo.example.com ODOO_DB=mydb ODOO_MCP_PUBLIC_URL=https://mcp.example.com ODOO_MCP_HTTP_SECRET=$(openssl rand -hex 32) node dist/http.js          # listens on 127.0.0.1:8787; put an HTTPS tunnel or proxy in front
+
+claude mcp add --transport http --scope user odoo-http https://mcp.example.com/mcp
+# then /mcp → odoo-http → Authenticate, and sign in in the browser
+```
+
+Tested end to end with Claude Code behind a Cloudflare tunnel (reads, and a write confirmed in the dialog). Claude web custom connectors should work the same way but have not been tested. Setup: [Nối MCP qua HTTP](docs/guide/how-to/ket-noi-qua-http.md); how the sign-in works and the security review: [Luồng đăng nhập qua HTTP](docs/guide/explanation/luong-http-oauth.md) (Vietnamese).
 
 ## Configuration
 
