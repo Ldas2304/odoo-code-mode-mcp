@@ -42,6 +42,22 @@ Người dùng chọn: bản HTTP làm cho riêng mình trước (portfolio), sa
 - Chưa chạy thông luồng thật: hôm đó máy Windows ở mạng khác (hotspot điện thoại), không vào được Ubuntu. Người dùng sẽ cài Tailscale trên cả hai máy.
 - Việc tiếp: chạy `odoo-code-mode-mcp-http` trên Ubuntu nối Odoo thử 18, mở đường hầm tạm, thêm connector trong Claude Code bằng URL, đi trọn luồng đăng nhập trong trình duyệt, thử đọc và ghi (hộp xác nhận); sau đó thử Claude web bằng tài khoản cá nhân. Rồi viết requirements v3 chính thức (BR/AC) để ký.
 
+## Thông luồng thật và review bảo mật (07/12/2026)
+
+- Ubuntu (vào qua Tailscale): `~/ocm-http/tunnel.sh` mở đường hầm tạm tới `127.0.0.1:8787`, `~/ocm-http/server.sh` chạy `dist/http.js` nối Odoo thử 18 (`ocm_demo`, allowlist `writes.example.json`, audit `~/ocm-http/audit.jsonl`). Claude Code thêm connector `odoo-http` bằng URL công khai.
+- Người dùng đăng nhập OAuth bằng `sales_own` trong trình duyệt. Đọc CRM đúng quyền (chỉ thấy cơ hội của mình). Ghi: chuyển "OCM Lắp đặt kho" Qualified → Proposition, hộp xác nhận hiện trong Claude Code, người dùng đồng ý; Odoo đổi stage, chatter ghi "confirmed by the user", audit có dòng `before-run` và dòng kết quả. `store.json` không chứa key dạng rõ.
+- IT trên Ubuntu sau khi sửa `relatedRequestId`: 54 đạt, 2 bỏ qua (Odoo 18 và 20).
+- Review bảo mật phần HTTP/OAuth (Codex, chỉ gửi bản sao `src/http.ts`, `src/auth.ts` và vài file liên quan; không gửi secret hay store). 4 phát hiện, đã đối chiếu với mã và SDK, sửa cả 4 theo lựa chọn của người dùng:
+
+| # | Phát hiện | Sửa |
+|---|---|---|
+| S-01 | Lừa đăng nhập: kẻ xấu đăng ký client với địa chỉ chuyển hướng của họ, gửi link đăng nhập cho nạn nhân; nạn nhân nhập key trên trang thật, mã đi về kẻ xấu. Trang chỉ hiện `client_name` (do client tự đặt). | Chỉ chấp nhận `https://claude.ai` / `claude.com` `/api/mcp/auth_callback` và địa chỉ loopback (`allowedRedirect`), kiểm ở `/register` và cả ở `/authorize` (client lưu từ trước). Trang ghi rõ quyền được trao cho ai và cảnh báo nếu link do người khác gửi. Thêm `X-Frame-Options: DENY`, `frame-ancestors 'none'` chống nhúng trang. |
+| S-02 | `/login` không giới hạn số lần thử (mỗi lần gọi Odoo). | Tối đa 10 lần sai mỗi 15 phút cho mỗi địa chỉ (`express-rate-limit`, lần đúng không tính). |
+| S-03 | `/register` công khai làm store phình mãi. | Client không còn token nào bị xóa sau 1 ngày; tối đa `MAX_CLIENTS` = 200. SDK vốn đã giới hạn 20 lần đăng ký mỗi giờ mỗi địa chỉ. |
+| S-04 | Phiên đang mở vẫn dùng key cũ sau khi đăng nhập lại; phiên bỏ dở không bao giờ dọn. | Phiên nhớ key lúc mở; key đổi thì phiên đóng (404, client mở phiên mới). Phiên không có yêu cầu nào trong 30 phút bị đóng; core của người đã đăng xuất bị bỏ. |
+
+UT: 172 đạt (thêm 4).
+
 ## Không đổi
 
 Danh sách ẩn, allowlist ghi, sandbox, giới hạn script, spec: dùng lại nguyên từ v1/v2.

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AuthStore } from '../../src/auth.js';
+import { AuthStore, MAX_CLIENTS, allowedRedirect } from '../../src/auth.js';
 import { createApp } from '../../src/http.js';
 import { API_KEY, FakeOdoo, testConfig } from './fake-odoo.js';
 
@@ -21,6 +21,7 @@ let base: string;
 let storeFile: string;
 let store: AuthStore;
 let close: () => void;
+let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
   storeFile = join(mkdtempSync(join(tmpdir(), 'ocm-http-')), 'store.json');
@@ -31,13 +32,32 @@ beforeAll(async () => {
   const server = createServer();
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const { app } = createApp(testConfig({ login: '', apiKey: '', logFile: null }), new URL(base), store, fake.fetch);
-  server.on('request', app);
-  close = () => server.close();
+  app = createApp(testConfig({ login: '', apiKey: '', logFile: null }), new URL(base), store, fake.fetch, { loginAttempts: 3 });
+  server.on('request', app.app);
+  close = () => {
+    app.close();
+    server.close();
+  };
 });
 afterAll(() => close());
 
 const form = (o: Record<string, string>) => new URLSearchParams(o);
+
+const register = (redirect: string) => fetch(`${base}/register`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ redirect_uris: [redirect], client_name: 'Claude', token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'] }),
+});
+
+const initSession = (token: string) => fetch(`${base}/mcp`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } }),
+});
+const listTools = (token: string, sid: string) => fetch(`${base}/mcp`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}`, 'mcp-session-id': sid, 'mcp-protocol-version': '2025-06-18', 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+});
 
 async function signIn(apiKey = API_KEY) {
   const reg = await fetch(`${base}/register`, {
@@ -166,5 +186,72 @@ describe('v3 HTTP server with OAuth sign-in', () => {
     store.forget('demo');
     const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${t.access_token}`, 'Content-Type': 'application/json' }, body: '{}' });
     expect(res.status).toBe(401);
+  });
+
+  it('Codex review 1: only Claude\'s callback or a loopback address may receive codes; the page says where they go', async () => {
+    expect(allowedRedirect('https://claude.ai/api/mcp/auth_callback')).toBe(true);
+    expect(allowedRedirect('https://claude.com/api/mcp/auth_callback')).toBe(true);
+    expect(allowedRedirect('http://localhost:53211/callback')).toBe(true);
+    expect(allowedRedirect('http://127.0.0.1:9/cb')).toBe(true);
+    for (const bad of ['https://evil.example/cb', 'https://claude.ai.evil.example/api/mcp/auth_callback', 'https://claude.ai/other',
+      'https://claude.ai:8443/api/mcp/auth_callback', 'http://claude.ai/api/mcp/auth_callback', 'https://x@claude.ai/api/mcp/auth_callback',
+      'http://localhost.evil.example/cb', 'javascript:alert(1)', 'not a url']) expect(allowedRedirect(bad), bad).toBe(false);
+    const evil = await register('https://evil.example/cb');
+    expect(evil.status).toBe(400);
+    expect(JSON.stringify(await evil.json())).toContain('redirect_uri not allowed');
+    expect((await register('http://localhost:53211/callback')).status).toBe(201);
+
+    // a client stored before the allow-list existed is refused at /authorize too
+    store.addClient({ client_id: 'old-evil', client_id_issued_at: Math.floor(Date.now() / 1000), redirect_uris: ['https://evil.example/cb'], token_endpoint_auth_method: 'none' } as never);
+    const authz = await fetch(`${base}/authorize?${form({ response_type: 'code', client_id: 'old-evil', redirect_uri: 'https://evil.example/cb', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' })}`, { redirect: 'manual' });
+    expect(authz.status).not.toBe(200);
+
+    const { page } = await signIn();
+    expect(page).toContain('<b>claude.ai</b>');
+    expect(page).toContain('nếu ai đó gửi link này cho bạn');
+    const res = await fetch(`${base}/authorize`);
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  });
+
+  it('Codex review 3: unused clients are dropped after a day; registrations stop at the cap', () => {
+    const s = new AuthStore(null, SECRET);
+    const old = Math.floor(Date.now() / 1000) - 2 * 24 * 3600;
+    s.addClient({ client_id: 'stale', client_id_issued_at: old, redirect_uris: [REDIRECT] } as never);
+    s.addClient({ client_id: 'in-use', client_id_issued_at: old, redirect_uris: [REDIRECT] } as never);
+    s.setKey('demo', API_KEY);
+    s.issue('refresh', 'demo', 'in-use', [], 3600);
+    expect(s.pruneClients()).toBe(1);
+    expect(s.getClient('stale')).toBeUndefined();
+    expect(s.getClient('in-use')).toBeDefined();
+    for (let i = 1; i < MAX_CLIENTS; i++) s.addClient({ client_id: `c${i}`, client_id_issued_at: Math.floor(Date.now() / 1000), redirect_uris: [REDIRECT] } as never);
+    expect(() => s.addClient({ client_id: 'one-too-many', client_id_issued_at: Math.floor(Date.now() / 1000), redirect_uris: [REDIRECT] } as never)).toThrow(/Too many/);
+  });
+
+  it('Codex review 4: a session ends when the person signs in with another key, or after being idle', async () => {
+    const { client, verifier, login } = await signIn();
+    const t = await tokens(client.client_id, verifier, login.headers.get('location')!);
+    const sid = (await initSession(t.access_token)).headers.get('mcp-session-id')!;
+    expect((await listTools(t.access_token, sid)).status).toBe(200);
+    store.setKey('demo', API_KEY + ' '); // another key (as if signed in again)
+    expect((await listTools(t.access_token, sid)).status).toBe(404);
+    expect(app.sessions.has(sid)).toBe(false);
+    store.setKey('demo', API_KEY);
+
+    const sid2 = (await initSession(t.access_token)).headers.get('mcp-session-id')!;
+    expect((await listTools(t.access_token, sid2)).status).toBe(200);
+    app.sweep(Date.now() + 31 * 60_000);
+    expect(app.sessions.has(sid2)).toBe(false);
+    expect((await listTools(t.access_token, sid2)).status).toBe(404);
+  });
+
+  it('Codex review 2: failed sign-ins are limited per address; successful ones do not count', async () => {
+    // the earlier wrong-key test used 1 of the 3 attempts; a success in between does not count
+    expect((await signIn()).login.status).toBe(302);
+    expect((await signIn('wrong-key')).login.status).toBe(401);
+    expect((await signIn('wrong-key')).login.status).toBe(401);
+    const blocked = await signIn(); // even the right key waits now
+    expect(blocked.login.status).toBe(429);
+    expect(await blocked.login.text()).toContain('15 phút');
   });
 });

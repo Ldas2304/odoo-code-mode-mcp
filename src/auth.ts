@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Response } from 'express';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
-import { InvalidGrantError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { InvalidClientMetadataError, InvalidGrantError, InvalidRequestError, InvalidTokenError, TooManyRequestsError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { AuthorizationParams, OAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { OAuthClientInformationFull, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
@@ -18,6 +18,33 @@ export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_S = 30 * 24 * 3600;
 const CODE_TTL_MS = 5 * 60_000;
 const PENDING_TTL_MS = 15 * 60_000;
+/** At most this many registered clients; unused ones are dropped first (see AuthStore.pruneClients). */
+export const MAX_CLIENTS = 200;
+/** A client that never completed a sign-in is dropped after this long. */
+const CLIENT_GRACE_S = 24 * 3600;
+
+/**
+ * Where an authorization code may be sent: Claude's own callback, or a loopback address on the
+ * person's computer (Claude Code and other local clients). Anything else could be an attacker's
+ * site collecting the code for a key typed in by someone they sent the sign-in link to.
+ */
+export function allowedRedirect(uri: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (u.username || u.password || u.hash) return false;
+  if (u.protocol === 'https:') return ['claude.ai', 'claude.com'].includes(u.hostname) && !u.port && u.pathname === '/api/mcp/auth_callback';
+  return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+}
+
+/** What the sign-in page says about where the code goes. */
+function redirectLabel(uri: string): string {
+  const u = new URL(uri);
+  return u.protocol === 'https:' ? u.hostname : `máy của bạn (${u.host}, ứng dụng như Claude Code)`;
+}
 
 /** Checks an Odoo login and API key; resolves when Odoo accepts them, rejects otherwise. */
 export type CredentialCheck = (login: string, apiKey: string) => Promise<void>;
@@ -57,6 +84,7 @@ export class AuthStore {
       }
     }
     this.prune();
+    this.pruneClients();
   }
 
   private save(): void {
@@ -76,7 +104,19 @@ export class AuthStore {
     return Object.hasOwn(this.data.clients, id) ? this.data.clients[id] : undefined;
   }
 
+  /** Drops clients that no live token refers to, once past the grace period. Returns how many are left. */
+  pruneClients(): number {
+    const used = new Set(Object.values(this.data.tokens).map((r) => r.clientId));
+    const t = now();
+    for (const [id, c] of Object.entries(this.data.clients)) {
+      if (!used.has(id) && (c.client_id_issued_at ?? 0) + CLIENT_GRACE_S <= t) delete this.data.clients[id];
+    }
+    return Object.keys(this.data.clients).length;
+  }
+
   addClient(client: OAuthClientInformationFull): void {
+    this.prune();
+    if (this.pruneClients() >= MAX_CLIENTS) throw new TooManyRequestsError('Too many registered clients; try again later');
     this.data.clients[client.client_id] = client;
     this.save();
   }
@@ -154,6 +194,8 @@ export class OdooOAuthProvider implements OAuthServerProvider {
     return {
       getClient: (id) => this.store.getClient(id),
       registerClient: (client) => {
+        const bad = client.redirect_uris.filter((u) => !allowedRedirect(String(u)));
+        if (bad.length) throw new InvalidClientMetadataError(`redirect_uri not allowed: ${bad.join(', ')} (only Claude's callback or a loopback address)`);
         const full = { ...client, client_id: randomUUID(), client_id_issued_at: now() } as OAuthClientInformationFull;
         this.store.addClient(full);
         return full;
@@ -165,9 +207,11 @@ export class OdooOAuthProvider implements OAuthServerProvider {
     const t = Date.now(); // drop abandoned sign-ins and unused codes
     for (const [k, v] of this.pending) if (v.expires < t) this.pending.delete(k);
     for (const [k, v] of this.codes) if (v.expires < t) this.codes.delete(k);
+    // clients registered before the allow-list existed are checked here too
+    if (!allowedRedirect(params.redirectUri)) throw new InvalidRequestError('redirect_uri not allowed');
     const id = randomBytes(16).toString('base64url');
     this.pending.set(id, { client, params, expires: Date.now() + PENDING_TTL_MS });
-    res.status(200).type('html').send(this.page(id, client.client_name ?? 'Claude'));
+    res.status(200).type('html').send(this.page(id, params.redirectUri));
   }
 
   /** POST /login from the form: check the key with Odoo, then redirect back with a code. */
@@ -179,7 +223,7 @@ export class OdooOAuthProvider implements OAuthServerProvider {
     try {
       await this.check(login, apiKey);
     } catch (err) {
-      return { error: 'denied', page: this.page(id, p.client.client_name ?? 'Claude', `Odoo không chấp nhận: ${(err as Error).message}`, login) };
+      return { error: 'denied', page: this.page(id, p.params.redirectUri, `Odoo không chấp nhận: ${(err as Error).message}`, login) };
     }
     this.pending.delete(id);
     this.store.setKey(login, apiKey);
@@ -240,7 +284,7 @@ export class OdooOAuthProvider implements OAuthServerProvider {
   }
 
   /** The sign-in form. No scripts, no outside resources. */
-  private page(id: string | null, clientName: string, message = '', login = ''): string {
+  private page(id: string | null, redirectUri: string, message = '', login = ''): string {
     const form = id
       ? `<form method="post" action="/login">
   <input type="hidden" name="id" value="${esc(id)}">
@@ -256,8 +300,9 @@ export class OdooOAuthProvider implements OAuthServerProvider {
 label{display:block;margin:.8rem 0}input{display:block;width:100%;box-sizing:border-box;padding:.5rem;margin-top:.3rem;font:inherit}
 button{padding:.6rem 1.2rem;font:inherit;background:#714b67;color:#fff;border:0;border-radius:4px}.hint{font-size:.85rem;color:#555}
 .err{background:#fdecea;padding:.6rem;border-radius:4px}</style></head><body>
-<h1>Kết nối ${esc(clientName)} với Odoo</h1>
+<h1>Đăng nhập Odoo cho trợ lý AI</h1>
 <p>Odoo: <b>${esc(this.site.odooUrl)}</b>, database <b>${esc(this.site.db)}</b></p>
+${redirectUri ? `<p>Sau khi đăng nhập, quyền truy cập được trao cho: <b>${esc(redirectLabel(redirectUri))}</b>. Chỉ tiếp tục nếu chính bạn vừa bấm kết nối từ đó; nếu ai đó gửi link này cho bạn, hãy đóng trang.</p>` : ''}
 ${message ? `<p class="err">${esc(message)}</p>` : ''}${form}</body></html>`;
   }
 }
