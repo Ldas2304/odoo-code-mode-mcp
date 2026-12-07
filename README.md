@@ -144,7 +144,7 @@ claude mcp add --transport http --scope user odoo-http https://mcp.example.com/m
 # then /mcp → odoo-http → Authenticate, and sign in in the browser
 ```
 
-Tested end to end with Claude Code behind a Cloudflare tunnel (reads, and a write confirmed in the dialog). Claude web custom connectors should work the same way but have not been tested. Setup: [Nối MCP qua HTTP](docs/guide/how-to/ket-noi-qua-http.md); how the sign-in works and the security review: [Luồng đăng nhập qua HTTP](docs/guide/explanation/luong-http-oauth.md) (Vietnamese).
+Tested end to end with Claude Code behind a Cloudflare tunnel (reads, and a write confirmed in the dialog). Claude web custom connectors have not been tested. Setup: [Nối MCP qua HTTP](docs/guide/how-to/ket-noi-qua-http.md); how the sign-in works and the security review: [Luồng đăng nhập qua HTTP](docs/guide/explanation/luong-http-oauth.md) (Vietnamese).
 
 ## Configuration
 
@@ -255,4 +255,4 @@ When the test Odoo runs on another machine and listens only on its own `127.0.0.
 | `docs/context-brief.md` | The Odoo 18 and 20 behaviour the code relies on, cited from source |
 
 > [!NOTE]
-> The server talks over stdio, with one process per user on their own machine. An HTTP transport, for a shared server and for Claude on the web, is planned. `src/core.ts` does not depend on the transport.
+> The stdio server (`src/server.ts`) runs one process per user on their own machine. The HTTP server (`src/http.ts`, see above) reuses the same core for a shared server; `src/core.ts` does not depend on the transport.

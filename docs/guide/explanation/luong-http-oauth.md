@@ -54,7 +54,7 @@ sequenceDiagram
 
 Client chỉ được cho một URL `…/mcp`. Lần gọi đầu không có token, nên server trả **401** kèm header `WWW-Authenticate` trỏ tới *protected resource metadata* (RFC 9728). Từ đó client tìm tiếp *authorization server metadata* (RFC 8414): địa chỉ đăng ký, đăng nhập, lấy token, và phương thức PKCE được hỗ trợ (`S256`).
 
-Nhờ vậy người dùng không phải cấu hình gì ngoài URL. Phần này do `mcpAuthRouter` của MCP SDK cung cấp, còn server chỉ khai báo `issuerUrl` (= `ODOO_MCP_PUBLIC_URL`) và `resourceServerUrl` (= `…/mcp`). Hai địa chỉ này phải đúng địa chỉ công khai. Nếu sai, client lấy token cho một "resource" khác và bị từ chối.
+Nhờ vậy người dùng không phải cấu hình gì ngoài URL. Phần này do `mcpAuthRouter` của MCP SDK cung cấp, còn server chỉ khai báo `issuerUrl` (= `ODOO_MCP_PUBLIC_URL`) và `resourceServerUrl` (= `…/mcp`). Hai địa chỉ này phải đúng địa chỉ công khai: client dựa vào chúng để tìm nơi đăng nhập, và nếu sai thì client không đi tiếp được. Server không kiểm tra thêm tham số `resource` (RFC 8707) trong token: nó chỉ cấp token cho chính nó, và chỉ một resource là `/mcp`.
 
 ### 5–6. Đăng ký client động (DCR)
 
@@ -94,7 +94,7 @@ Mỗi yêu cầu `/mcp` đi qua `requireBearerAuth`: token phải còn hạn và
 Phiên (`mcp-session-id`) ghi nhớ login và key lúc mở:
 - dùng token của người khác trên phiên này → **403**;
 - người đó đăng nhập lại bằng key khác → phiên cũ đóng (**404**), client mở phiên mới bằng key mới;
-- không có yêu cầu nào trong 30 phút → phiên đóng.
+- không có yêu cầu nào hơn 30 phút → phiên bị dọn ở lượt quét kế tiếp (5 phút một lần).
 
 ### 19–25. Gọi công cụ và hộp xác nhận
 
@@ -116,6 +116,26 @@ Review bảo mật ngày 07/12/2026 tìm ra 4 điểm, đều đã sửa và có
 | S-04 | Phiên mở trước khi đổi key vẫn chạy bằng key cũ; phiên bỏ dở chiếm bộ nhớ. | Phiên gắn với key; đóng khi key đổi hoặc sau 30 phút không dùng. |
 
 Những gì review xác nhận là ổn: trang đăng nhập escape mọi giá trị; code dùng một lần, gắn với client và PKCE; token lưu dạng băm và kiểm hạn; IV của AES-GCM luôn mới; store ghi kiểu atomic với quyền 600; key không xuất hiện trong URL, log hay thông báo lỗi.
+
+## Hỏi – đáp (các câu hay bị hỏi lại)
+
+**Không có client secret thì lấy gì bảo đảm code không bị kẻ khác dùng?**
+PKCE. Client của Claude là *public client*: mã của nó chạy trên máy người dùng hoặc trong trình duyệt, nên không giữ bí mật được. Thay vào đó, mỗi lần đăng nhập client tự sinh một `code_verifier` và chỉ gửi bản băm của nó (`code_challenge`) lúc mở `/authorize`. Lúc đổi code ở `/token`, client phải đưa verifier gốc; SDK băm lại và so (`challengeForAuthorizationCode` trong `src/auth.ts`). Chặn được code mà không có verifier thì vô dụng.
+
+**Token được kiểm tra ở đâu?**
+Mỗi yêu cầu `/mcp` đi qua middleware `requireBearerAuth` trước khi tới phần MCP (`src/http.ts`). Middleware gọi `verifyAccessToken` (`src/auth.ts`): băm token, tìm trong store, kiểm hạn, và kiểm người đó còn key. Thiếu một điều kiện là 401.
+
+**`state` bảo vệ gì, ai kiểm?**
+Server chỉ trả `state` nguyên vẹn kèm code. Client là bên so nó với giá trị đã gửi lúc mở đăng nhập, để không nhận một callback không phải do mình khởi động (chống CSRF phía client).
+
+**Refresh token bị dùng hai lần thì sao?**
+Lần đầu: token cũ bị hủy, cấp token mới. Lần hai: bị từ chối. Server chưa hủy luôn token mới cấp (cả "chuỗi"), nên nếu kẻ xấu dùng trước, họ giữ được quyền tới khi token đó hết hạn; chủ thật chỉ thấy mình phải đăng nhập lại. Đây là điểm có thể làm thêm.
+
+**Phiên MCP và token OAuth khác nhau thế nào?**
+Token trả lời câu "ai đang gọi", và được kiểm ở *mọi* yêu cầu. Phiên (`mcp-session-id`) là trạng thái của một cuộc nói chuyện MCP (đã `initialize`, đang chờ hộp xác nhận nào…). Server buộc hai thứ khớp nhau: phiên ghi login và key lúc mở; token của người khác thì 403, key đổi thì phiên đóng.
+
+**Vì sao hộp xác nhận phải đi trên luồng trả lời của lệnh gọi công cụ?**
+Hộp xác nhận là yêu cầu từ server tới client. Nếu không gắn với lệnh gọi (`relatedRequestId`), SDK gửi nó trên kênh SSE dùng chung, và proxy có thể giữ kênh này lại, nên hộp không bao giờ tới. Gắn vào luồng trả lời của `tools/call` thì nó đi cùng đường với câu trả lời mà proxy đang chuyển tiếp. Client không hỗ trợ hộp xác nhận thì thay đổi không chạy (`src/writes.ts`, BR-20).
 
 ## Những gì luồng này không bảo vệ
 
