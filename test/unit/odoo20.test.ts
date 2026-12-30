@@ -31,6 +31,7 @@ describe('Odoo 20 connection', () => {
     const fake = fake20();
     fake.apiKey = 'ab'.repeat(20);
     await expect(coreOn(fake).init()).resolves.toBeUndefined();
+    await expect(coreOn(fake, { requireReadOnlyKey: true }).init()).rejects.toThrow(/cannot be verified as read-only/);
   });
 
   it('a key of another user than ODOO_LOGIN is refused', async () => {

@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Config } from './config.js';
 import { CodeModeError } from './errors.js';
-import { isReadOnlyApiKey, isReadWriteApiKey, type OdooContext, OdooClient, SUPPORTED_MAJORS } from './odoo-client.js';
+import { isReadOnlyApiKey, type OdooContext, OdooClient, SUPPORTED_MAJORS } from './odoo-client.js';
 import { newRunStats, type QueryLogEntry, ReadOnlyPolicy } from './policy.js';
 import { runInSandbox } from './sandbox.js';
 import { buildSpec, type Spec, type UserInfo } from './spec.js';
@@ -12,6 +12,7 @@ import { type Confirmer, newWriteStats, WritePolicy, WriteRunner, type WritesOff
 
 export interface ToolOutput {
   ok: boolean;
+  runId?: string; // matches the execution's audit entries
   result?: unknown;
   error?: { name: string; message: string };
   logs?: string[];
@@ -99,10 +100,10 @@ export class CodeModeCore {
     // BR-14: Odoo 20 can enforce read-only itself. A read-only key ("ro_..."; odoo/tools/api_key.py)
     // gets a read-only database cursor (odoo/http/router.py). Both kinds are accepted (Q-12); a company
     // can require the read-only kind with ODOO_MCP_REQUIRE_RO_KEY=1.
-    if (major >= 20 && isReadWriteApiKey(this.config.apiKey) && this.config.requireReadOnlyKey) {
+    if (major >= 20 && this.config.requireReadOnlyKey && !isReadOnlyApiKey(this.config.apiKey)) {
       throw new CodeModeError(
         'AuthenticationError',
-        'This Odoo 20 API key can also write, and ODOO_MCP_REQUIRE_RO_KEY=1 asks for a read-only key. Create one in Preferences → Account Security → Create Read-only API Key (it starts with "ro_").',
+        'This Odoo 20 API key can also write or cannot be verified as read-only, and ODOO_MCP_REQUIRE_RO_KEY=1 asks for a read-only key. Create one in Preferences → Account Security → Create Read-only API Key (it starts with "ro_").',
       );
     }
     this.version = version.server_version;
@@ -293,6 +294,7 @@ export class CodeModeCore {
     } catch (err) {
       return this.failure(err);
     }
+    const runId = randomUUID();
     const abort = new AbortController();
     const policy = new ReadOnlyPolicy(
       this.client,
@@ -362,23 +364,26 @@ export class CodeModeCore {
         // BR-23: a line before any change runs, so a crash mid-way still leaves a trace.
         const { output, choice } = await runner.run(writeStats.commands, confirmer, this.config.limits.confirmTimeoutMs, () =>
           this.audit({
+            runId,
             writes: {
               choice: 'accepted',
               phase: 'before-run',
               commands: writeStats.commands.map((c) => ({ model: c.model, op: c.method ?? 'write', ids: c.ids })),
             },
-          }),
+          }, true).then(() => undefined),
         );
         writes = output;
         // BR-23: what was chosen and what happened, never field values or reasons.
         writeAudit = {
           choice,
+          ...(output.failure ? { failure: output.failure } : {}),
           changes: output.changes.map((c) => ({ model: c.model, op: c.action, id: c.id, status: c.status, ...(c.error ? { error: c.error.name } : {}), ...(c.chatter ? { chatter: c.chatter } : {}) })),
         };
       }
     }
 
-    await this.audit({
+    const auditSaved = await this.audit({
+      runId,
       calls: stats.calls,
       models: [...new Set(stats.queries.map((q) => q.model))],
       rows: stats.rows,
@@ -388,6 +393,9 @@ export class CodeModeCore {
       ...(writeAudit ? { writes: writeAudit } : {}),
     });
     const notes: string[] = [];
+    if (writes?.changes.some((c) => c.status !== 'not_run') && !auditSaved) {
+      notes.push('AuditError: the final outcome could not be recorded. Earlier changes may have been committed in Odoo; inspect the records before trying again.');
+    }
     if (truncated) {
       notes.push(
         'A call returned as many rows as its limit (truncated: true), so more rows may exist. Fine for a top-N; for totals use read_group or search_count, or page with offset.',
@@ -398,10 +406,11 @@ export class CodeModeCore {
     }
     if (writes && writes.status !== 'done') notes.push(`Writes: ${writes.message}`);
     if (!run.ok) {
-      return this.redact({ ok: false, error: run.error, logs: run.logs, queries: stats.queries, notes: notes.length ? notes : undefined, writes });
+      return this.redact({ ok: false, runId, error: run.error, logs: run.logs, queries: stats.queries, notes: notes.length ? notes : undefined, writes });
     }
     return this.redact({
       ok: true,
+      runId,
       result: JSON.parse(run.value!),
       logs: run.logs.length ? run.logs : undefined,
       queries: stats.queries,
@@ -412,14 +421,20 @@ export class CodeModeCore {
   }
 
   /** BR-11: one JSON line per execute, no API key, no data, domains only when debugging. */
-  private async audit(entry: Record<string, unknown>): Promise<void> {
-    if (!this.config.logFile) return;
-    const line = this.redactText(JSON.stringify({ ts: new Date().toISOString(), tool: 'execute', ...entry }));
+  private async audit(entry: Record<string, unknown>, required = false): Promise<boolean> {
+    const unavailable = () => {
+      if (required) throw new CodeModeError('AuditError', 'Cannot persist the required before-run audit entry. Nothing was changed.');
+      return false;
+    };
+    if (!this.config.logFile) return unavailable();
+    const instanceId = createHash('sha256').update(JSON.stringify([this.config.url, this.config.db])).digest('hex');
+    const line = this.redactText(JSON.stringify({ ts: new Date().toISOString(), tool: 'execute', instanceId, actorUid: this.user.id, ...entry }));
     try {
       await mkdir(dirname(this.config.logFile), { recursive: true });
-      await appendFile(this.config.logFile, `${line}\n`, 'utf8');
+      await appendFile(this.config.logFile, `${line}\n`, { encoding: 'utf8', mode: 0o600, flush: true });
+      return true;
     } catch {
-      // auditing must never break a query
+      return unavailable(); // reads still work; approved writes require their durable audit entry
     }
   }
 

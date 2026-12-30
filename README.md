@@ -38,7 +38,7 @@ A single `execute` call can combine sales, invoices and stock in one script. Raw
 Key features:
 
 - **Read-only by default.** Only `search`, `search_read`, `search_count`, `read`, `read_group`, `fields_get` and `name_search` reach Odoo from a script. Any other method is refused before a request is sent. On Odoo 20 you can also give it a read-only API key, so Odoo itself refuses any write.
-- **Changes only with a person's yes.** An administrator can allow specific fields and methods per model ([`writes.example.json`](writes.example.json): approve or reject requests, move CRM and project stages). Changes a script proposes are queued, not run. When the script ends, the user sees one dialog (MCP elicitation) listing each record by name with old → new values read from Odoo, and accepts all or none. The AI cannot answer that dialog, and clients that cannot show it get no writes at all.
+- **Changes only with a person's yes.** An administrator can allow specific fields and methods per model ([`writes.example.json`](writes.example.json): approve or reject requests, move CRM and project stages). Changes a script proposes are queued, not run. When the script ends, the user sees one dialog (MCP elicitation) listing each record by name with old → new values read from Odoo, and accepts all or none of the proposals; accepted changes run sequentially and can stop part-way. The AI cannot answer that dialog, and clients that cannot show it get no writes at all.
 - **One API for Odoo 18 and 20.** Scripts are written the same way for both. The server talks JSON-RPC to Odoo 18 and the newer JSON-2 API to Odoo 20, and maps Odoo 20's changed `read_group` back to the Odoo 18 shape.
 - **The user's own rights.** Every call runs with the user's API key, so access rights and record rules apply exactly as in the web client. The server never uses `sudo`.
 - **Numbers you can check.** Every result lists the queries that produced it, and the AI is told to add a "How it was computed" line.
@@ -141,7 +141,7 @@ All settings are environment variables.
 |---|---|---|
 | `ODOO_URL`, `ODOO_DB`, `ODOO_LOGIN`, `ODOO_API_KEY` | *required* | Connection. Use an API key, not a password. |
 | `ODOO_MCP_HIDDEN` | built-in list | JSON file of extra models and fields to hide (see below) |
-| `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | Audit file with one line per `execute`, without data or key. `off` disables it. |
+| `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | Audit file with one line per `execute`, without data or key. `off` disables it for read-only mode only. Confirmed writes require a writable audit log. |
 | `ODOO_MCP_LOG_DOMAINS` | off | `1` also logs the query domains (for debugging) |
 | `ODOO_MCP_SPEC_CACHE` | `~/.odoo-code-mode-mcp/spec-cache` | Where the spec (field metadata, no records) is kept between restarts. `off` disables it. |
 | `ODOO_MCP_SPEC_TTL_MIN` | `60` | Minutes before the spec is rebuilt in the background |
@@ -151,7 +151,7 @@ All settings are environment variables.
 | `ODOO_MCP_DEFAULT_LIMIT` / `ODOO_MCP_MAX_LIMIT` | `80` / `500` | Rows per call when no limit is given / at most |
 | `ODOO_MCP_MAX_TOTAL_ROWS` | `10000` | Rows per script |
 | `ODOO_MCP_MAX_OUTPUT_KB` | `50` | Maximum size of the returned answer |
-| `ODOO_MCP_REQUIRE_RO_KEY` | off | Odoo 20 only: `1` refuses an API key that can also write, so every user must use a read-only key. Cannot be combined with `ODOO_MCP_WRITES`. |
+| `ODOO_MCP_REQUIRE_RO_KEY` | off | Odoo 20 only: `1` requires a recognized read-only key; keys of unknown privileges and read-write keys are refused. Cannot be combined with `ODOO_MCP_WRITES`. |
 | `ODOO_MCP_WRITES` | off (read-only) | JSON file of the changes the assistant may propose (see below) |
 | `ODOO_MCP_MAX_CHANGES` | `20` | Changes (records) one script may propose |
 | `ODOO_MCP_CONFIRM_TIMEOUT_MIN` | `10` | Minutes the confirmation dialog waits for an answer |
@@ -210,7 +210,7 @@ Point `ODOO_MCP_WRITES` to a JSON file that lists, per model, the fields `odoo.w
 - A script calls `odoo.write('crm.lead', [12], { stage_id: 3 })` or `odoo.action('mla.request', 'action_approval_reject', [11], { reason: '…' })`. Anything outside the file is refused inside the sandbox; private methods and `create`, `copy`, `unlink`, `write`, `update`, `sudo`, `with_user`… cannot be listed at all.
 - When the script ends, the server reads each record's name, the `display` fields and the old values with the user's rights, and asks the client to show one dialog. A `"kind": "reason"` argument is an editable box pre-filled with the AI's draft.
 - On acceptance the changes run one by one with the user's key; the first Odoo error stops the rest. A method that answers with a form asking for more input (a wizard) counts as not done, and each call has 60 s. Numbers are shown with every digit and datetimes are marked UTC. Odoo's own rights and checks apply as usual (for example "not your turn to approve"). A note "done through the AI assistant" is posted in the chatter of each changed record (`"chatterNote": false` turns it off).
-- The audit log records the choice (accepted, declined, closed, timed out, unsupported) and the outcome of each change, without field values or reasons. An accepted batch gets a `before-run` line before the first change runs.
+- The audit log records the choice (accepted, declined, closed, timed out, unsupported) and the outcome of each change, without field values or reasons. The log includes the Odoo actor UID, a stable hash identifying the Odoo URL/database, and per-execution correlation ID (also returned by execute). Restrict the audit file and its directory to the service user; check existing permissions or Windows ACLs. An accepted batch gets a flushed `before-run` line before the first change runs; if that audit entry cannot be saved, no change runs. The server re-reads the complete preview before execution, including visible `write_date` where available. If any target or referenced record cannot be verified, or a preview value changes, the whole batch stops and needs a new proposal. Odoo RPC reads and writes are separate calls, so this check is not an atomic compare-and-write; actions may still conflict with concurrent Odoo transactions.
 
 > [!NOTE]
 > The dialog needs a client with MCP form elicitation, such as Claude Code. Claude Desktop does not support it today (checked with [`scripts/elicitation-probe.mjs`](scripts/elicitation-probe.mjs)), so Desktop users can read but not write. An Odoo 20 read-only key also turns writes off.

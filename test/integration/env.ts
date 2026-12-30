@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vi } from 'vitest';
 import type { Config } from '../../src/config.js';
@@ -31,7 +33,7 @@ export interface Target {
 function target(major: 18 | 20, keys: Keys): Target {
   const configFor = (login: string, overrides: Partial<Config> = {}): Config => {
     const u = keys.users[login];
-    return { url: keys.url, db: keys.db, login: u.login, apiKey: u.key, limits: DEFAULT_LIMITS, hidden: DEFAULT_HIDDEN, logFile: null, logDomains: false, specCacheDir: null, specTtlMs: 3_600_000, ...overrides };
+    return { url: keys.url, db: keys.db, login: u.login, apiKey: u.key, limits: DEFAULT_LIMITS, hidden: DEFAULT_HIDDEN, logFile: overrides.writes ? join(mkdtempSync(join(tmpdir(), 'ocm-it-write-audit-')), 'audit.jsonl') : null, logDomains: false, specCacheDir: null, specTtlMs: 3_600_000, ...overrides };
   };
   return {
     major,

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -247,12 +247,16 @@ describe('dialog and run (BR-17..BR-21)', () => {
     expect(fake.writes).toEqual([]);
   });
 
-  it('BR-18: names come from Odoo, not from the script; unreadable records say so', async () => {
-    const { core } = await withWrites();
-    const p = person({ action: 'decline' });
-    await core.execute(`return await odoo.write('crm.lead', [12, 4242], { stage_id: 3 })`, p);
-    expect(p.asked[0].message).toContain('"Lắp đặt kho"');
-    expect(p.asked[0].message).toMatch(/crm\.lead #4242" \(không đọc được/);
+  it('BR-18: an unreadable record blocks the entire batch before confirmation', async () => {
+    const { core, fake } = await withWrites();
+    const p = person(accept());
+    const out = await core.execute(`return await odoo.write('crm.lead', [12, 4242], { stage_id: 3 })`, p);
+    expect(out.writes?.status).toBe('not_run');
+    expect(out.writes?.changes).toHaveLength(2);
+    expect(out.writes?.failure).toBe('unverified-record');
+    expect(p.asked).toEqual([]);
+    expect(fake.writes).toEqual([]);
+    expect(fake.modelCalls().filter((c) => c.model === 'crm.lead' && c.modelMethod === 'read')).toHaveLength(1);
   });
 
   it('AC-27: a client without elicitation → writes refused with a clear error, reads still run', async () => {
@@ -307,6 +311,9 @@ describe('dialog and run (BR-17..BR-21)', () => {
     const text = readFileSync(logFile, 'utf8');
     const lines = text.trim().split('\n').map((l) => JSON.parse(l));
     // BR-23: a line before the first change runs, then the outcome
+    expect(lines[0]).toMatchObject({ actorUid: 7, runId: expect.any(String), instanceId: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(lines[1]).toMatchObject({ actorUid: 7, runId: lines[0].runId, instanceId: lines[0].instanceId });
+    expect(lines[2].runId).not.toBe(lines[0].runId);
     expect(lines[0].writes).toEqual({
       choice: 'accepted',
       phase: 'before-run',
@@ -381,6 +388,8 @@ describe('second review fixes (05/12/2026)', () => {
     const fake = new FakeOdoo();
     fake.fields['crm.lead'].probability = { type: 'float', string: 'Probability', store: true };
     fake.fields['crm.lead'].date_deadline = { type: 'datetime', string: 'Deadline', store: true };
+    fake.tables['crm.lead'][0].probability = 0;
+    fake.tables['crm.lead'][0].date_deadline = false;
     const writes = parseWrites({ models: { 'crm.lead': { fields: ['probability', 'date_deadline'] } } });
     const { core } = await makeCore(fake, { writes });
     const p = person({ action: 'decline' });
@@ -404,7 +413,7 @@ describe('second review fixes (05/12/2026)', () => {
   it('a method that opens a wizard is reported as not done, with no chatter note, and stops the batch', async () => {
     const { core, fake } = await withWrites();
     fake.actionResult = { type: 'ir.actions.act_window', res_model: 'crm.lead.lost', target: 'new' };
-    const out = await core.execute(`await odoo.action('crm.lead', 'action_set_won', [12, 13])`, person(accept()));
+    const out = await core.execute(`await odoo.action('crm.lead', 'action_set_won', [12, 100])`, person(accept()));
     expect(out.writes).toMatchObject({
       status: 'partial',
       changes: [{ status: 'error', error: { name: 'NeedsOdooScreen' } }, { status: 'not_run' }],
@@ -446,12 +455,106 @@ describe('cross-review fixes (Gemini, 05/12/2026)', () => {
     expect(() => parseWrites({ models: { 'crm.lead': { methods: { action_set_lost: { label: 'x', params: { constructor: { kind: 'value' } } } } } } })).toThrow(/parameter name/);
   });
 
-  it('one unreadable id does not hide the names of the others', async () => {
-    const { core } = await withWrites();
-    const p = person({ action: 'decline' });
-    await core.execute(`return await odoo.write('crm.lead', [12, 4242], { stage_id: 3 })`, p);
-    expect(p.asked[0].message).toMatch(/1\. crm\.lead "Lắp đặt kho" · Customer: Partner 1 .*Stage: Đề xuất → Đàm phán/);
-    expect(p.asked[0].message).toMatch(/2\. crm\.lead "crm\.lead #4242" \(không đọc được/);
+  it('a missing target relation also blocks the preview before confirmation', async () => {
+    const { core, fake } = await withWrites();
+    const p = person(accept());
+    const out = await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 4242 })`, p);
+    expect(out.writes?.status).toBe('not_run');
+    expect(p.asked).toEqual([]);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('a changed old value during the dialog invalidates the entire batch', async () => {
+    const { core, fake } = await withWrites();
+    const p = person(() => {
+      const oldLabel = (fake.tables['crm.lead'][0].stage_id as [number, string])[1];
+      fake.tables['crm.lead'][0].stage_id = [2, oldLabel]; // visible label unchanged; underlying id is different
+      return accept();
+    });
+    const out = await core.execute(`await odoo.write('crm.lead', [12, 100], { stage_id: 3 })`, p);
+    expect(p.asked).toHaveLength(1);
+    expect(out.writes?.status).toBe('not_run');
+    expect(out.writes?.message).toMatch(/changed after the preview/);
+    expect(out.writes?.failure).toBe('stale-preview');
+    expect(out.runId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('a changed write_date invalidates a confirmation even if shown values stay the same', async () => {
+    const fake = new FakeOdoo();
+    fake.fields['crm.lead'].write_date = { type: 'datetime', string: 'Last Updated', store: true };
+    fake.tables['crm.lead'][0].write_date = '2026-12-30 00:00:00';
+    const { core } = await withWrites(fake);
+    const out = await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 3 })`, person(() => {
+      fake.tables['crm.lead'][0].write_date = '2026-12-30 00:00:01';
+      return accept();
+    }));
+    expect(out.writes?.status).toBe('not_run');
+    expect(out.writes?.message).toMatch(/changed after the preview/);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('a deleted record after confirmation invalidates the whole batch', async () => {
+    const { core, fake } = await withWrites();
+    const out = await core.execute(`await odoo.write('crm.lead', [12, 100], { stage_id: 3 })`, person(() => {
+      fake.tables['crm.lead'] = fake.tables['crm.lead'].filter((r) => r.id !== 12);
+      return accept();
+    }));
+    expect(out.writes?.status).toBe('not_run');
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('a required audit log that is a directory blocks writes but not reads', async () => {
+    const logFile = mkdtempSync(join(tmpdir(), 'ocm-invalid-audit-'));
+    const { core, fake } = await withWrites(new FakeOdoo(), { logFile });
+    const p = person(accept());
+    const out = await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 3 })`, p);
+    expect(p.asked).toHaveLength(1);
+    expect(out.writes?.status).toBe('not_run');
+    expect(out.writes?.message).toContain('AuditError');
+    expect(fake.writes).toEqual([]);
+    const read = await core.execute(`return await odoo.searchCount('crm.lead', [])`);
+    expect(read.ok).toBe(true);
+    expect(read.result).toBe(31);
+  });
+
+  it('failure to persist the final outcome is reported, without rerunning a committed write', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ocm-final-audit-'));
+    const logFile = join(dir, 'audit.jsonl');
+    const fake = new FakeOdoo();
+    const fetch = fake.fetch;
+    let blocked = false;
+    fake.fetch = async (...args) => {
+      const response = await fetch(...args);
+      if (!blocked && fake.writes.some((w) => w.method === 'write')) {
+        blocked = true;
+        renameSync(logFile, join(dir, 'before-run.jsonl'));
+        mkdirSync(logFile);
+      }
+      return response;
+    };
+    const { core } = await withWrites(fake, { logFile });
+    const out = await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 3 })`, person(accept()));
+    expect(out.writes?.status).toBe('done');
+    expect(out.notes).toEqual(expect.arrayContaining([expect.stringContaining('final outcome could not be recorded')]));
+    expect(changesOnly(fake)).toHaveLength(1);
+    const first = JSON.parse(readFileSync(join(dir, 'before-run.jsonl'), 'utf8').trim());
+    expect(first).toMatchObject({ runId: out.runId, writes: { phase: 'before-run' } });
+  });
+
+  it('programmatic write config without an audit log refuses confirmed writes', async () => {
+    const { core, fake } = await withWrites(new FakeOdoo(), { logFile: null });
+    const out = await core.execute(`await odoo.write('crm.lead', [12], { stage_id: 3 })`, person(accept()));
+    expect(out.writes?.status).toBe('not_run');
+    expect(out.writes?.message).toContain('AuditError');
+    expect(fake.writes).toEqual([]);
+  });
+
+  it('write configuration cannot disable auditing', () => {
+    expect(() => loadConfig({
+      ODOO_URL: 'http://test', ODOO_DB: 'test', ODOO_LOGIN: 'test', ODOO_API_KEY: 'test',
+      ODOO_MCP_WRITES: EXAMPLE, ODOO_MCP_LOG: 'off',
+    })).toThrow(/requires an audit log/);
   });
 
   it('new text values are shown in full, on one line; html fields cannot be written', async () => {

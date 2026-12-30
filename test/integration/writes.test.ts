@@ -165,7 +165,7 @@ describe.skipIf(!mla)('Odoo 18 approvals through the assistant (ocm_mla)', () =>
   const k = mla!;
   const configFor = (role: keyof MlaKeys['users'], overrides: Partial<Config> = {}): Config => ({
     url: k.url, db: k.db, login: k.users[role].login, apiKey: k.users[role].key, limits: DEFAULT_LIMITS, hidden: DEFAULT_HIDDEN,
-    logFile: null, logDomains: false, specCacheDir: null, specTtlMs: 3_600_000, writes: EXAMPLE, ...overrides,
+    logFile: join(mkdtempSync(join(tmpdir(), 'ocm-it-write-audit-')), 'audit.jsonl'), logDomains: false, specCacheDir: null, specTtlMs: 3_600_000, writes: EXAMPLE, ...overrides,
   });
   const coreFor = async (role: keyof MlaKeys['users'], overrides: Partial<Config> = {}) => {
     const core = new CodeModeCore(configFor(role, overrides));
@@ -247,10 +247,17 @@ describe.skipIf(!mla)('Odoo 18 approvals through the assistant (ocm_mla)', () =>
     const core = await coreFor('outsider');
     const p = person(accept());
     const out = await core.execute(`await odoo.action('mla.request', 'action_approval_approve', ${JSON.stringify(ids)})`, p);
-    expect(p.asked).toHaveLength(1);
-    expect(out.writes?.status).toBe('partial');
-    expect(out.writes?.changes.map((c) => c.status)).toEqual(['error', 'not_run']);
-    expect(['UserError', 'AccessError']).toContain(out.writes?.changes[0].error?.name);
+    // Read access and write access are independent. An unreadable preview blocks all writes;
+    // otherwise Odoo still rejects an action for which the person has no authority.
+    if (out.writes?.status === 'not_run') {
+      expect(p.asked).toHaveLength(0);
+      expect(out.writes.changes.map((c) => c.status)).toEqual(['not_run', 'not_run']);
+    } else {
+      expect(p.asked).toHaveLength(1);
+      expect(out.writes?.status).toBe('partial');
+      expect(out.writes?.changes.map((c) => c.status)).toEqual(['error', 'not_run']);
+      expect(['UserError', 'AccessError']).toContain(out.writes?.changes[0].error?.name);
+    }
     expect(await states(ids)).toEqual(['pending', 'pending']);
   });
 

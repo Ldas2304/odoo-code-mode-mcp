@@ -429,7 +429,19 @@ export interface ChangeResult {
   chatterError?: string;
 }
 
+type WriteFailure = 'unverified-record' | 'unverified-relation' | 'transport' | 'preview-failed' | 'stale-preview' | 'audit-failed';
+
+function previewFailure(err: unknown): WriteFailure {
+  switch ((err as Error | undefined)?.name) {
+    case 'PreviewRecordError': case 'MissingError': case 'AccessError': return 'unverified-record';
+    case 'PreviewRelationError': return 'unverified-relation';
+    case 'ConnectionError': case 'LimitError': case 'TimeoutError': case 'AuthenticationError': return 'transport';
+    default: return 'preview-failed';
+  }
+}
+
 export interface WritesOutput {
+  failure?: WriteFailure;
   status: 'done' | 'partial' | 'declined' | 'cancelled' | 'timeout' | 'unsupported' | 'not_run';
   message: string;
   changes: ChangeResult[];
@@ -517,7 +529,14 @@ export class WriteRunner {
       };
     }
 
-    const { message, fields, names } = await this.preview(commands);
+    let preview: Awaited<ReturnType<WriteRunner['preview']>>;
+    try {
+      preview = await this.preview(commands);
+    } catch (err) {
+      for (const c of commands) for (const id of c.ids) changes.push(this.result(changes.length + 1, c, id, `#${id}`));
+      return { choice: 'not-asked', output: { status: 'not_run', failure: previewFailure(err), message: 'Cannot verify every record and visible field for the preview. Nothing was changed or asked. Check the records in Odoo.', changes } };
+    }
+    const { message, fields, names, snapshot } = preview;
     for (const c of commands) for (const id of c.ids) changes.push(this.result(changes.length + 1, c, id, names.get(`${c.model},${id}`) ?? `#${id}`));
 
     let answer: ConfirmAnswer;
@@ -552,7 +571,21 @@ export class WriteRunner {
       }
       reasons.set(f.key, value.trim());
     }
-    await onAccepted?.();
+    try {
+      if (!onAccepted) throw new Error('Audit callback missing');
+      await onAccepted();
+    } catch {
+      return { choice: 'accepted', output: { status: 'not_run', failure: 'audit-failed', message: 'AuditError: cannot persist the required before-run audit entry. Nothing was changed. Fix the audit log before retrying.', changes } };
+    }
+    // Recheck raw values after the audit flush: labels may match despite changed raw values.
+    // Separate Odoo RPCs are not an atomic compare/write; the final audit entry records stale previews.
+    try {
+      if ((await this.preview(commands)).snapshot !== snapshot) {
+        return { choice: 'accepted', output: { status: 'not_run', failure: 'stale-preview', message: 'The records changed after the preview. Nothing was changed by this request. Make a new proposal and ask for confirmation again.', changes } };
+      }
+    } catch (err) {
+      return { choice: 'accepted', output: { status: 'not_run', failure: previewFailure(err), message: 'Cannot verify the confirmed records again. Nothing was changed. Check them in Odoo before proposing a new change.', changes } };
+    }
 
     // BR-21: one Odoo call per record, in order; stop at the first error.
     let failed = false;
@@ -665,7 +698,7 @@ export class WriteRunner {
   }
 
   /** Reads names, display fields and old values with the user's rights (BR-18). */
-  private async preview(commands: Command[]): Promise<{ message: string; fields: ConfirmField[]; names: Map<string, string> }> {
+  private async preview(commands: Command[]): Promise<{ message: string; fields: ConfirmField[]; names: Map<string, string>; snapshot: string }> {
     const rows = new Map<string, Row>(); // "model,id" -> row
     const byModel = new Map<string, { ids: Set<number>; fields: Set<string> }>();
     for (const c of commands) {
@@ -678,9 +711,16 @@ export class WriteRunner {
     for (const [model, { ids, fields }] of byModel) {
       const spec = this.models.get(model)!;
       const visible = [...fields].filter((f) => f in spec.fields && !isHiddenField(this.hidden, model, f));
-      if ('display_name' in spec.fields) visible.unshift('display_name');
+      if ('display_name' in spec.fields && !isHiddenField(this.hidden, model, 'display_name')) visible.unshift('display_name');
+      if ('write_date' in spec.fields && !isHiddenField(this.hidden, model, 'write_date')) visible.push('write_date');
       if (!visible.length) visible.push('id'); // an empty list would make Odoo return every field
-      for (const r of await this.readEach(model, [...ids], visible)) rows.set(`${model},${r.id}`, r);
+      const requested = [...new Set(visible)];
+      const read = await this.readBatch(model, [...ids], requested);
+      if (read.length !== ids.size || new Set(read.map((r) => r.id)).size !== ids.size ||
+          read.some((r) => !ids.has(r.id) || requested.some((f) => !Object.hasOwn(r, f)))) {
+        throw new CodeModeError('PreviewRecordError', 'A record or field could not be verified');
+      }
+      for (const r of read) rows.set(`${model},${r.id}`, r);
     }
 
     // names of the new many2one values and of "value" parameters with a relation
@@ -698,8 +738,20 @@ export class WriteRunner {
     }
     const refNames = new Map<string, string>();
     for (const [relation, ids] of wanted) {
-      if (!this.models.has(relation) || isHiddenModel(this.hidden, relation) || !('display_name' in this.models.get(relation)!.fields)) continue;
-      for (const r of await this.readEach(relation, [...ids], ['display_name'])) refNames.set(`${relation},${r.id}`, String(r.display_name));
+      if (!this.models.has(relation) || isHiddenModel(this.hidden, relation) || !('display_name' in this.models.get(relation)!.fields) ||
+          isHiddenField(this.hidden, relation, 'display_name')) throw new CodeModeError('PreviewRelationError', 'A related record could not be verified');
+      let read: Row[];
+      try {
+        read = await this.readBatch(relation, [...ids], ['display_name']);
+      } catch (err) {
+        if (previewFailure(err) === 'transport') throw err;
+        throw new CodeModeError('PreviewRelationError', 'A related record could not be verified');
+      }
+      if (read.length !== ids.size || new Set(read.map((r) => r.id)).size !== ids.size ||
+          read.some((r) => !ids.has(r.id) || typeof r.display_name !== 'string' || !r.display_name.trim())) {
+        throw new CodeModeError('PreviewRelationError', 'A related record could not be verified');
+      }
+      for (const r of read) refNames.set(`${relation},${r.id}`, String(r.display_name));
     }
     const refName = (relation: string, id: number) => oneLine(refNames.get(`${relation},${id}`) ?? `#${id}`);
     /** The value a field will have after the changes listed before it (same record twice). */
@@ -758,30 +810,18 @@ export class WriteRunner {
       }
     }
     const total = commands.reduce((s, c) => s + c.ids.length, 0);
-    return { message: [this.t.intro(total), '', ...lines, '', this.t.outro].join('\n'), fields, names };
+    // Include full raw values (not display text), sorted by record and field. Retained only in memory.
+    const sortedRows = [...rows].sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, row]) => [key, Object.keys(row).sort().map((field) => [field, row[field]])]);
+    const snapshot = JSON.stringify([sortedRows, [...refNames].sort(([a], [b]) => a.localeCompare(b))]);
+    return { message: [this.t.intro(total), '', ...lines, '', this.t.outro].join('\n'), fields, names, snapshot };
   }
 
-  /**
-   * Reads records for the dialog. One unreadable or deleted id makes Odoo refuse the whole
-   * read, which would hide the names of the others: retry one by one then.
-   */
-  private async readEach(model: string, ids: number[], fields: string[]): Promise<Row[]> {
-    const read = (list: number[]) =>
-      this.client.call(model, 'read', { ids: list, fields, context: this.context }, AbortSignal.timeout(CALL_TIMEOUT_MS)) as Promise<Row[]>;
-    try {
-      return await read(ids);
-    } catch {
-      if (ids.length === 1) return []; // shown as "not readable"; Odoo refuses the change itself if the user lacks access
-      const rows: Row[] = [];
-      for (const id of ids) {
-        try {
-          rows.push(...(await read([id])));
-        } catch {
-          // this one is shown as "not readable"
-        }
-      }
-      return rows;
-    }
+  /** One bulk read only: if it fails, the entire preview is refused rather than retrying ids. */
+  private async readBatch(model: string, ids: number[], fields: string[]): Promise<Row[]> {
+    const read = await this.client.call(model, 'read', { ids, fields, context: this.context }, AbortSignal.timeout(CALL_TIMEOUT_MS));
+    if (!Array.isArray(read)) throw new CodeModeError('PreviewRecordError', 'Invalid preview response');
+    return read as Row[];
   }
 
   /** A value the script wants to write, shown in full (no markup stripping, no cut). */

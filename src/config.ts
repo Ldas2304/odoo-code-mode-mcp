@@ -153,6 +153,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const specCache = env.ODOO_MCP_SPEC_CACHE;
   const requireReadOnlyKey = env.ODOO_MCP_REQUIRE_RO_KEY === '1';
   const writes = loadWrites(env.ODOO_MCP_WRITES?.trim() || undefined);
+  if (writes && log === 'off') {
+    throw new Error('ODOO_MCP_WRITES requires an audit log; ODOO_MCP_LOG=off is only allowed in read-only mode.');
+  }
   // BR-25: a read-only key cannot write, so asking for both is a mistake worth stopping for.
   if (writes && requireReadOnlyKey) {
     throw new Error('ODOO_MCP_WRITES and ODOO_MCP_REQUIRE_RO_KEY=1 contradict each other: a read-only key cannot write. Remove one of them.');

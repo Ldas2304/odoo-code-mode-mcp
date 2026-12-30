@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Config } from '../../src/config.js';
 import { DEFAULT_HIDDEN, DEFAULT_LIMITS } from '../../src/config.js';
 import { CodeModeCore } from '../../src/core.js';
@@ -300,7 +303,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     apiKey: API_KEY,
     limits: { ...DEFAULT_LIMITS, timeoutMs: 5_000 },
     hidden: DEFAULT_HIDDEN,
-    logFile: null,
+    logFile: overrides.writes && !Object.hasOwn(overrides, 'logFile') ? join(mkdtempSync(join(tmpdir(), 'ocm-write-audit-')), 'audit.jsonl') : null,
     logDomains: false,
     specCacheDir: null,
     specTtlMs: 3_600_000,

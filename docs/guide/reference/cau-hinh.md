@@ -16,12 +16,12 @@ Mọi cấu hình đều là biến môi trường của tiến trình server. V
 | Biến | Mặc định | Nội dung |
 |---|---|---|
 | `ODOO_MCP_HIDDEN` | danh sách có sẵn | Đường dẫn file JSON ẩn thêm model và trường. Được gộp với [danh sách mặc định](danh-sach-an.md) |
-| `ODOO_MCP_REQUIRE_RO_KEY` | tắt | Chỉ cho Odoo 20: `1` để từ chối key thường, bắt mọi người dùng key chỉ đọc. Không dùng chung với `ODOO_MCP_WRITES` được |
+| `ODOO_MCP_REQUIRE_RO_KEY` | tắt | Chỉ cho Odoo 20: `1` để từ chối key thường, bắt mọi người dùng key chỉ đọc. Không dùng chung với `ODOO_MCP_WRITES` được (key cũ không xác định được quyền cũng bị từ chối) |
 | `ODOO_MCP_WRITES` | tắt (chỉ đọc) | Đường dẫn file JSON khai các thao tác ghi được phép. Xem [Cho trợ lý duyệt đề nghị và chuyển stage](../how-to/bat-ghi-co-xac-nhan.md) |
-| `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | File nhật ký, mỗi lần `execute` một dòng. `off` để tắt |
+| `ODOO_MCP_LOG` | `~/.odoo-code-mode-mcp/audit.jsonl` | File nhật ký, mỗi lần `execute` một dòng. `off` để tắt (chỉ chế độ đọc; thao tác ghi cần nhật ký tin cậy) |
 | `ODOO_MCP_LOG_DOMAINS` | tắt | `1` để ghi cả domain vào nhật ký, chỉ dùng khi gỡ lỗi |
 
-Một dòng nhật ký gồm: thời điểm, số lần gọi Odoo, các model đã đọc, số dòng, thời gian chạy, loại lỗi nếu có. Lần chạy có đề xuất ghi thì có thêm mục `writes`: người dùng chọn gì (`accepted`, `declined`, `cancelled`, `timeout`, `unsupported`, `empty-reason`, `not-asked`) và với từng thay đổi là model, thao tác, id bản ghi, kết quả. Khi người dùng đồng ý, server ghi thêm một dòng `phase: before-run` (model, thao tác, các id) **trước** lệnh ghi đầu tiên, để nếu server bị tắt giữa chừng vẫn biết đã có lệnh ghi được duyệt. Nhật ký không có API key, không có dữ liệu đọc được, không có giá trị trường hay nội dung lý do, và không có domain (trừ khi bật `ODOO_MCP_LOG_DOMAINS`).
+Một dòng nhật ký gồm: thời điểm, số lần gọi Odoo, các model đã đọc, số dòng, thời gian chạy, loại lỗi nếu có. Lần chạy có đề xuất ghi thì có thêm mục `writes`: người dùng chọn gì (`accepted`, `declined`, `cancelled`, `timeout`, `unsupported`, `empty-reason`, `not-asked`) và với từng thay đổi là model, thao tác, id bản ghi, kết quả. Khi người dùng đồng ý, server ghi thêm một dòng `phase: before-run` (model, thao tác, các id) **trước** lệnh ghi đầu tiên, để nếu server bị tắt giữa chừng vẫn biết đã có lệnh ghi được duyệt. Nhật ký không có API key, không có dữ liệu đọc được, không có giá trị trường hay nội dung lý do, và không có domain (trừ khi bật `ODOO_MCP_LOG_DOMAINS`). Nhật ký gồm actorUid, instanceId và runId (UID người dùng, mã máy chủ/cơ sở dữ liệu và mã lần chạy). Không ghi được dòng before-run xuống đĩa thì không thực hiện thay đổi. Server đọc lại bản ghi trước khi chạy; nếu thay đổi hoặc không xác minh được thì yêu cầu xác nhận mới. Đây không phải kiểm tra/ghi nguyên tử trong Odoo.
 
 ## Spec
 
