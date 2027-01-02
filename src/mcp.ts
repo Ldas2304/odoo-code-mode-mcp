@@ -80,7 +80,7 @@ function asToolResult(out: ToolOutput) {
  * BR-18..BR-20 over MCP: the dialog is an elicitation request the client shows to the person.
  * A client that did not declare form elicitation gets no dialog and no write (BR-20).
  */
-export function elicitationConfirmer(server: McpServer, signal?: AbortSignal): Confirmer {
+export function elicitationConfirmer(server: McpServer, signal?: AbortSignal, relatedRequestId?: string | number): Confirmer {
   const supported = Boolean(server.server.getClientCapabilities()?.elicitation?.form);
   return {
     supported,
@@ -97,7 +97,9 @@ export function elicitationConfirmer(server: McpServer, signal?: AbortSignal): C
             message: request.message,
             requestedSchema: { type: 'object', properties, ...(request.fields.length ? { required: request.fields.map((f) => f.key) } : {}) },
           },
-          { timeout: timeoutMs, signal },
+          // relatedRequestId: over HTTP the dialog then travels on the tool call's own response
+          // stream; on the standalone stream a proxy (e.g. Cloudflare) may hold it back (v3 test).
+          { timeout: timeoutMs, signal, relatedRequestId },
         );
         if (result.action === 'accept') return { action: 'accept', values: (result.content ?? {}) as Record<string, unknown> };
         return { action: result.action };
@@ -139,7 +141,7 @@ export function buildMcpServer(core: CodeModeCore, limits: Limits): McpServer {
       inputSchema: { code: z.string().min(1) },
       annotations: executeAnnotations,
     },
-    async ({ code }, extra) => asToolResult(await core.execute(code, elicitationConfirmer(server, extra.signal))),
+    async ({ code }, extra) => asToolResult(await core.execute(code, elicitationConfirmer(server, extra.signal, extra.requestId))),
   );
   return server;
 }
